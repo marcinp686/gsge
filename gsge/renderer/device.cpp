@@ -8,9 +8,6 @@ Device::Device(const std::shared_ptr<Instance> &instance, const DeviceCreateOpti
     findQueueFamilies();
     createLogicalDevice();
     createQueues();
-    /* querySurfaceCapabilities();
-     enumerateSurfaceFormats();
-     enumerateSurfacePresentModes();*/
 }
 
 Device::~Device()
@@ -124,13 +121,14 @@ std::vector<PhysicalDeviceInfo> Device::enumeratePhysicalDevices(VkInstance inst
     if (deviceCount == 0)
     {
         SPDLOG_CRITICAL("[Device] Failed to find GPUs with Vulkan support!");
-        std::runtime_error("[Device] Failed to find GPUs with Vulkan support!");
+        throw std::runtime_error("[Device] Failed to find GPUs with Vulkan support!");
     }
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
     GSGE_CHECK_RESULT(vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data()));
 
-    std::vector<PhysicalDeviceInfo> results(deviceCount);
+    std::vector<PhysicalDeviceInfo> results;
+    results.reserve(deviceCount);
     for (auto &dev : devices)
     {
         results.emplace_back(evaluatePhysicalDevice(dev, options));

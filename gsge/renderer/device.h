@@ -4,6 +4,7 @@
 #include <map>
 #include <algorithm>
 
+#include <cstring>
 #include <string>
 #include <sstream>
 
@@ -131,8 +132,7 @@ class Device
     static PhysicalDeviceInfo evaluatePhysicalDevice(VkPhysicalDevice dev, const DeviceCreateOptions &options);
     static bool checkDeviceExtensionSupport(VkPhysicalDevice dev, const std::vector<const char *> &requiredExtensions);
 
-    void pickPhysicalDevice();
-    uint64_t rateDeviceSuitability(VkPhysicalDevice dev);
+    void pickPhysicalDevice();    
     void findQueueFamilies();
     void createLogicalDevice();
     void createQueues();
