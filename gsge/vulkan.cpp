@@ -4,7 +4,7 @@ void vulkan::init()
 {
     instance = std::make_shared<Instance>();
     surface = std::make_shared<Surface>(instance, window);
-    device = std::make_shared<Device>(instance, surface);
+    device = std::make_shared<Device>(instance, DeviceCreateOptions{.surface=*surface});
     swapchain = std::make_shared<Swapchain>(device, window, surface);
     renderPass = std::make_shared<RenderPass>(device, swapchain);
     framebuffer = std::make_shared<Framebuffer>(device, swapchain, renderPass);
@@ -85,8 +85,8 @@ void vulkan::update()
         
     if (isResizing)
     {
-        device->querySurfaceCapabilities();
-        if (device->isCurrentSurfaceExtentZero())
+        surface->queryCapabilities(device->getPhysicalDeviceHandle());
+        if (surface->isCurrentExtentZero())
             return;
 
         handleSurfaceResize();
