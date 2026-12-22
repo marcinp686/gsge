@@ -18,7 +18,7 @@
 
 #include <glm/glm.hpp>
 
-#include <tracy/Tracy.hpp>
+#include <tracy/tracy/Tracy.hpp>
 
 #include "component/component.h"
 #include "component/camera.h"

@@ -7,7 +7,7 @@
 #pragma warning(suppress : 4275 6285 26498 26451 26800)
 #include <spdlog/spdlog.h>
 #include <glm/glm.hpp>
-#include <tracy/Tracy.hpp>
+#include <tracy/tracy/Tracy.hpp>
 
 #include "types.h"
 #include "renderer/window.h"
