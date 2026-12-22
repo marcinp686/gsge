@@ -11,7 +11,9 @@
 Swapchain::Swapchain(std::shared_ptr<Device> &device, std::shared_ptr<Window> &window, std::shared_ptr<Surface> &surface)
     : device(device), window(window), surface(surface)
 {
-    device->querySurfaceCapabilities();
+    surface->queryCapabilities(device->getPhysicalDeviceHandle());
+    surface->enumerateFormats(device->getPhysicalDeviceHandle());
+    surface->enumeratePresentModes(device->getPhysicalDeviceHandle());
 
     createSwapchain();
     initializeSwapchainImages();
@@ -55,10 +57,10 @@ void Swapchain::createSwapchain()
     VkPresentModeKHR presentMode = chooseSwapPresentMode();
     VkExtent2D swapExtent = chooseSwapExtent();
 
-    colorImageCount = device->getSurfaceCapabilities().minImageCount + 1;
-    if (device->getSurfaceCapabilities().maxImageCount > 0 && colorImageCount > device->getSurfaceCapabilities().maxImageCount)
+    colorImageCount = surface->getCapabilities().minImageCount + 1;
+    if (surface->getCapabilities().maxImageCount > 0 && colorImageCount > surface->getCapabilities().maxImageCount)
     {
-        colorImageCount = device->getSurfaceCapabilities().maxImageCount;
+        colorImageCount = surface->getCapabilities().maxImageCount;
     }
 
     std::vector<uint32_t> qFamilyIndices = {device->getPresentQueueFamilyIdx()};
@@ -98,7 +100,7 @@ void Swapchain::createSwapchain()
 
 VkSurfaceFormatKHR Swapchain::chooseSwapSurfaceFormat()
 {
-    for (const auto &availableFormat : device->getSurfaceFormats())
+    for (const auto &availableFormat : surface->getFormats())
     {
         if (availableFormat.format == VK_FORMAT_B8G8R8A8_SRGB && availableFormat.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR)
         {
@@ -106,13 +108,13 @@ VkSurfaceFormatKHR Swapchain::chooseSwapSurfaceFormat()
         }
     }
 
-    return device->getSurfaceFormats()[0];
+    return surface->getFormats()[0];
 }
 
 VkExtent2D Swapchain::chooseSwapExtent()
 {
     // Get surface extent - With Win32, minImageExtent, maxImageExtent, and currentExtent must always equal the window size
-    VkExtent2D currentExtent = device->getSurfaceCapabilities().currentExtent;
+    VkExtent2D currentExtent = surface->getCapabilities().currentExtent;
 
     // If SurfaceCapabilities.currentExtent is {0xFFFFFFFF,0xFFFFFFFF} then
     // the surface size will be determined by the extent of a swapchain targeting the surface.
@@ -123,8 +125,8 @@ VkExtent2D Swapchain::chooseSwapExtent()
     else
     {
         VkExtent2D actualExtent = {settings.displaySize.width, settings.displaySize.height};
-        VkExtent2D minImageExtent = device->getSurfaceCapabilities().minImageExtent;
-        VkExtent2D maxImageExtent = device->getSurfaceCapabilities().maxImageExtent;
+        VkExtent2D minImageExtent = surface->getCapabilities().minImageExtent;
+        VkExtent2D maxImageExtent = surface->getCapabilities().maxImageExtent;
 
         actualExtent.width = std::clamp(actualExtent.width, minImageExtent.width, maxImageExtent.width);
         actualExtent.height = std::clamp(actualExtent.height, minImageExtent.height, maxImageExtent.height);
@@ -135,17 +137,28 @@ VkExtent2D Swapchain::chooseSwapExtent()
 
 VkPresentModeKHR Swapchain::chooseSwapPresentMode()
 {
-    for (const auto &availablePresentMode : device->getSurfacePresentModes())
+    const auto &modes = surface->getPresentModes();
+
+    for (const auto &mode : modes)
     {
-        if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR)
+        if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR)
         {
-            SPDLOG_TRACE("[Swapchain] Present mode MAILBOX");
-            return availablePresentMode;
+            SPDLOG_INFO("[Swapchain] Present mode: IMMEDIATE (VSync OFF)");
+            return mode;
         }
     }
 
-    SPDLOG_TRACE("[Swapchain] Present mode IMMEDIATE");
-    return VK_PRESENT_MODE_IMMEDIATE_KHR;
+    for (const auto &mode : modes)
+    {
+        if (mode == VK_PRESENT_MODE_MAILBOX_KHR)
+        {
+            SPDLOG_INFO("[Swapchain] Present mode: MAILBOX");
+            return mode;
+        }
+    }
+
+    SPDLOG_INFO("[Swapchain] Present mode: FIFO (VSync ON)");
+    return VK_PRESENT_MODE_FIFO_KHR;
 }
 
 uint32_t Swapchain::getImageCount() const

@@ -1,6 +1,7 @@
 #pragma once
 #include <stdexcept>
 #include <memory>
+#include <vector>
 
 #include <vulkan/vulkan.h>
 #include <GLFW/glfw3.h>
@@ -17,6 +18,15 @@ class Surface
     Surface &operator=(const Surface &) = delete;
     ~Surface();
 
+    void queryCapabilities(VkPhysicalDevice physicalDevice);
+    void enumerateFormats(VkPhysicalDevice physicalDevice);
+    void enumeratePresentModes(VkPhysicalDevice physicalDevice);
+    bool isCurrentExtentZero() const;
+
+    VkSurfaceCapabilitiesKHR getCapabilities() const;
+    const std::vector<VkSurfaceFormatKHR> &getFormats() const;
+    const std::vector<VkPresentModeKHR> &getPresentModes() const;
+
     inline operator VkSurfaceKHR() const
     {
         return surface;
@@ -25,6 +35,9 @@ class Surface
   private:
     VkSurfaceKHR surface{VK_NULL_HANDLE};
 
+    VkSurfaceCapabilitiesKHR capabilities{};
+    std::vector<VkSurfaceFormatKHR> formats{};
+    std::vector<VkPresentModeKHR> presentModes{};
     std::shared_ptr<Window> window{nullptr};
     std::shared_ptr<Instance> instance{nullptr};
 
