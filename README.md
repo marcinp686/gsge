@@ -21,6 +21,7 @@ Making architecture decisions, for now it's a bit messy.
 ## Installation
 GSGE uses vcpkg to handle dependencies, except for _easy_profiler_.
 If using VS's vcpkg extension, it should download, build, and install necessary dependencies automatically.
+The MSBuild integration should be enabled on the machine. Please run `vcpkg integrate install` at least once to enable it from the Developer PowerShell.
 If not, use `vcpkg install --triplet=x64-windows-static` in the solution folder.
 
 ## Configuration
