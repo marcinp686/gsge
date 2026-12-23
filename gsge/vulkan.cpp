@@ -41,6 +41,7 @@ void vulkan::init()
     // 5. create buffers for descriptor sets data
     createSyncObjects();
     createTransferCommandBuffers();
+    createGraphicsCommandBuffers();
     createVertexBuffer();
     createIndexBuffer();
     createVertexNormalsBuffer();
@@ -49,8 +50,6 @@ void vulkan::init()
 
     // 6. create actual descriptor sets - after buffer creation
     createDescriptorSets();
-
-    createGraphicsCommandBuffers();
 }
 
 vulkan::~vulkan()
@@ -786,9 +785,8 @@ void vulkan::createVertexBuffer()
     createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vertexBuffer, vertexBufferMemory);
 
-    copyBuffer(stagingBuffer, vertexBuffer, bufferSize, false);
-
-    GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[currentFrame], VK_TRUE, UINT64_MAX));
+    copyStaticBuffer(stagingBuffer, vertexBuffer, bufferSize, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                     VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
     vkDestroyBuffer(*device, stagingBuffer, nullptr);
     vkFreeMemory(*device, stagingBufferMemory, nullptr);
 
@@ -874,14 +872,161 @@ void vulkan::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryP
     GSGE_CHECK_RESULT(vkBindBufferMemory2(*device, 1, &bindInfo));
 }
 
-void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size, bool withSemaphores)
+void vulkan::copyStaticBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size, VkPipelineStageFlags2 dstStageMask,
+                              VkAccessFlags2 dstAccessMask)
+{
+    const bool needsQFOT = (device->getTransferQueueFamilyIdx() != device->getGraphicsQueueFamilyIdx());
+
+    VkCommandBufferBeginInfo beginInfo{
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+    };
+
+    // Wait and reset transfer fences before recording TCB
+    GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[0], VK_TRUE, UINT64_MAX));
+    GSGE_CHECK_RESULT(vkResetFences(*device, 1, &transferFinishedFences[0]));
+
+    GSGE_CHECK_RESULT(vkBeginCommandBuffer(transferCommandBuffers[0], &beginInfo));
+    GSGE_DEBUGGER_CMD_BUFFER_LABEL_BEGIN(transferCommandBuffers[0], "static transfer CB");
+
+    VkBufferCopy2 copyRegion{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_COPY_2,
+        .pNext = VK_NULL_HANDLE,
+        .srcOffset = 0,
+        .dstOffset = 0,
+        .size = size,
+    };
+
+    VkCopyBufferInfo2 cbi{
+        .sType = VK_STRUCTURE_TYPE_COPY_BUFFER_INFO_2,
+        .pNext = VK_NULL_HANDLE,
+        .srcBuffer = srcBuffer,
+        .dstBuffer = dstBuffer,
+        .regionCount = 1,
+        .pRegions = &copyRegion,
+    };
+
+    vkCmdCopyBuffer2(transferCommandBuffers[0], &cbi);
+
+    VkBufferMemoryBarrier2 transferBarrier{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+        .pNext = VK_NULL_HANDLE,
+        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        .dstStageMask = needsQFOT ? VK_PIPELINE_STAGE_2_NONE : dstStageMask,
+        .dstAccessMask = needsQFOT ? VK_ACCESS_2_NONE : dstAccessMask,
+        .srcQueueFamilyIndex = needsQFOT ? device->getTransferQueueFamilyIdx() : VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = needsQFOT ? device->getGraphicsQueueFamilyIdx() : VK_QUEUE_FAMILY_IGNORED,
+        .buffer = dstBuffer,
+        .offset = 0,
+        .size = VK_WHOLE_SIZE,
+    };
+
+    VkDependencyInfo transferDepInfo{
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .bufferMemoryBarrierCount = 1,
+        .pBufferMemoryBarriers = &transferBarrier,
+    };
+
+    vkCmdPipelineBarrier2(transferCommandBuffers[0], &transferDepInfo);
+
+    GSGE_DEBUGGER_CMD_BUFFER_LABEL_END(transferCommandBuffers[0]);
+    GSGE_CHECK_RESULT(vkEndCommandBuffer(transferCommandBuffers[0]));
+
+    VkCommandBufferSubmitInfo transferCbInfo{
+        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+        .commandBuffer = transferCommandBuffers[0],
+    };
+
+    VkSemaphoreSubmitInfo transferSignalSemInfo{
+        .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+        .semaphore = transferFinishedSemaphores[0],
+        .stageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+    };
+
+    VkSubmitInfo2 transferSubmitInfo{
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+        .commandBufferInfoCount = 1,
+        .pCommandBufferInfos = &transferCbInfo,
+        .signalSemaphoreInfoCount = needsQFOT ? 1u : 0u,
+        .pSignalSemaphoreInfos = needsQFOT ? &transferSignalSemInfo : nullptr,
+    };
+
+    GSGE_CHECK_RESULT(vkQueueSubmit2(device->getTransferQueue(), 1, &transferSubmitInfo, transferFinishedFences[0]));
+
+    // Matching acquire barrier in the graphics Command Buffer for QFTO
+    if (needsQFOT)
+    {
+        GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &drawingFinishedFences[0], VK_TRUE, UINT64_MAX));
+        GSGE_CHECK_RESULT(vkResetFences(*device, 1, &drawingFinishedFences[0]));
+
+        GSGE_CHECK_RESULT(vkBeginCommandBuffer(graphicsCommandBuffers[0], &beginInfo));
+        GSGE_DEBUGGER_CMD_BUFFER_LABEL_BEGIN(graphicsCommandBuffers[0], "static acquire CB");
+
+        VkBufferMemoryBarrier2 acquireBarrier{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+            .pNext = VK_NULL_HANDLE,
+            .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .srcAccessMask = VK_ACCESS_2_NONE,
+            .dstStageMask = dstStageMask,
+            .dstAccessMask = dstAccessMask,
+            .srcQueueFamilyIndex = device->getTransferQueueFamilyIdx(),
+            .dstQueueFamilyIndex = device->getGraphicsQueueFamilyIdx(),
+            .buffer = dstBuffer,
+            .offset = 0,
+            .size = VK_WHOLE_SIZE,
+        };
+
+        VkDependencyInfo acquireDepInfo{
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .bufferMemoryBarrierCount = 1,
+            .pBufferMemoryBarriers = &acquireBarrier,
+        };
+
+        vkCmdPipelineBarrier2(graphicsCommandBuffers[0], &acquireDepInfo);
+
+        GSGE_DEBUGGER_CMD_BUFFER_LABEL_END(graphicsCommandBuffers[0]);
+        GSGE_CHECK_RESULT(vkEndCommandBuffer(graphicsCommandBuffers[0]));
+
+        VkSemaphoreSubmitInfo waitTransferSemInfo{
+            .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
+            .semaphore = transferFinishedSemaphores[0],
+            .stageMask = dstStageMask,
+        };
+
+        VkCommandBufferSubmitInfo graphicsCbInfo{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+            .commandBuffer = graphicsCommandBuffers[0],
+        };
+
+        VkSubmitInfo2 graphicsSubmitInfo{
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+            .waitSemaphoreInfoCount = 1,
+            .pWaitSemaphoreInfos = &waitTransferSemInfo,
+            .commandBufferInfoCount = 1,
+            .pCommandBufferInfos = &graphicsCbInfo,
+        };
+
+        GSGE_CHECK_RESULT(vkQueueSubmit2(device->getGraphicsQueue(), 1, &graphicsSubmitInfo, drawingFinishedFences[0]));
+
+        std::array<VkFence, 2> initFences = {transferFinishedFences[0], drawingFinishedFences[0]};
+        GSGE_CHECK_RESULT(
+            vkWaitForFences(*device, static_cast<uint32_t>(initFences.size()), initFences.data(), VK_TRUE, UINT64_MAX));
+    }
+    else
+    {
+        GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[0], VK_TRUE, UINT64_MAX));
+    }
+}
+
+void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize size)
 {
     VkCommandBufferBeginInfo beginInfo{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
     };
 
-    GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[currentFrame], VK_FALSE, UINT64_MAX));
+    GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[currentFrame], VK_TRUE, UINT64_MAX));
     GSGE_CHECK_RESULT(vkResetFences(*device, 1, &transferFinishedFences[currentFrame]));
 
     GSGE_CHECK_RESULT(vkBeginCommandBuffer(transferCommandBuffers[currentFrame], &beginInfo));
@@ -950,7 +1095,7 @@ void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize siz
 
     vkCmdCopyBuffer2(transferCommandBuffers[currentFrame], &cbi);
 
-    if (withSemaphores)
+    if (device->getTransferQueueFamilyIdx() != device->getGraphicsQueueFamilyIdx())
     {
         // Release buffer ownership from transfer queue family
         // Second synchronization and access scopes do not synchronize operations on that queue
@@ -996,8 +1141,8 @@ void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize siz
         .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
         .commandBufferInfoCount = 1,
         .pCommandBufferInfos = &cbSubmitInfo,
-        .signalSemaphoreInfoCount = static_cast<uint32_t>(withSemaphores ? 1 : 0),
-        .pSignalSemaphoreInfos = withSemaphores ? &transferSemaphoreInfo : nullptr,
+        .signalSemaphoreInfoCount = 1,
+        .pSignalSemaphoreInfos = &transferSemaphoreInfo,
     };
 
     GSGE_CHECK_RESULT(vkQueueSubmit2(device->getTransferQueue(), 1, &submitInfo, transferFinishedFences[currentFrame]));
@@ -1150,9 +1295,7 @@ void vulkan::createIndexBuffer()
     createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, indexBuffer, indexBufferMemory);
 
-    copyBuffer(stagingBuffer, indexBuffer, bufferSize, false);
-
-    GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[currentFrame], VK_TRUE, UINT64_MAX));
+    copyStaticBuffer(stagingBuffer, indexBuffer, bufferSize, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT);
     vkDestroyBuffer(*device, stagingBuffer, nullptr);
     vkFreeMemory(*device, stagingBufferMemory, nullptr);
 
@@ -1200,7 +1343,7 @@ void vulkan::updateTransformMatrixBuffer(uint32_t currentImage)
 
     GSGE_CHECK_RESULT(vkFlushMappedMemoryRanges(*device, 1, &memoryRange));
 
-    copyBuffer(transformMatricesStagingBuffer[currentImage], transformMatricesBuffer[currentImage], bufferSize, true);
+    copyBuffer(transformMatricesStagingBuffer[currentImage], transformMatricesBuffer[currentImage], bufferSize);
 }
 
 /**
@@ -1244,9 +1387,8 @@ void vulkan::createVertexNormalsBuffer()
     createBuffer(bufferSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, vertexNormalsBuffer, vertexNormalsBufferMemory);
 
-    copyBuffer(stagingBuffer, vertexNormalsBuffer, bufferSize, false);
-
-    GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &transferFinishedFences[currentFrame], VK_TRUE, UINT64_MAX));
+    copyStaticBuffer(stagingBuffer, vertexNormalsBuffer, bufferSize, VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+                     VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT);
     vkDestroyBuffer(*device, stagingBuffer, nullptr);
     vkFreeMemory(*device, stagingBufferMemory, nullptr);
 
