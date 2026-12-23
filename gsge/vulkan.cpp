@@ -109,12 +109,13 @@ void vulkan::update()
 
     // Wait for the current frame to be finished
     GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &drawingFinishedFences[currentFrame], VK_TRUE, UINT64_MAX));
-    // Reset a fence indicating that drawing has been finished
-    GSGE_CHECK_RESULT(vkResetFences(*device, 1, &drawingFinishedFences[currentFrame]));
 
     acquireNextImage();
     if (isResizing)
         return;
+
+    // Reset a fence indicating that drawing has been finished
+    GSGE_CHECK_RESULT(vkResetFences(*device, 1, &drawingFinishedFences[currentFrame]));
 
     FrameMark;
     updateTransformMatrixBuffer(currentFrame);
@@ -626,35 +627,6 @@ void vulkan::drawFrame()
     GSGE_CHECK_RESULT(
         vkQueueSubmit2(device->getGraphicsQueue(), 1, &graphicsQueueSubmitInfo, drawingFinishedFences[currentFrame]));
 
-    //// present queue submission
-    // VkSemaphoreSubmitInfo prePresentCompleteSemaphoreInfo{
-    //     .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-    //     .semaphore = prePresentCompleteSemaphores[currentFrame],
-    //     .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-    // };
-
-    // VkCommandBufferSubmitInfo presentCommandBufferInfo{
-    //     .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-    //     .commandBuffer = presentCommandBuffers[currentFrame],
-    // };
-
-    // VkSubmitInfo2 prePresentSubmitInfo{
-    //     .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-    //     .waitSemaphoreInfoCount = 1,
-    //     .pWaitSemaphoreInfos = &renderFinishedSemaphoreSubmitInfo,
-    //     .commandBufferInfoCount = 1,
-    //     .pCommandBufferInfos = &presentCommandBufferInfo,
-    //     .signalSemaphoreInfoCount = 1,
-    //     .pSignalSemaphoreInfos = &prePresentCompleteSemaphoreInfo,
-    // };
-
-    ////result = vkQueueSubmit2(device->getPresentQueue(), 1, &prePresentSubmitInfo, nullptr);
-    // if (result != VK_SUCCESS)
-    //{
-    //     SPDLOG_CRITICAL("Error: {}", static_cast<int>(result));
-    //     throw std::runtime_error("failed to submit present command buffer!");
-    // }
-
     VkSwapchainKHR swapchains = {*swapchain};
     VkPresentInfoKHR presentInfo{
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
@@ -667,7 +639,15 @@ void vulkan::drawFrame()
     };
 
     // Presentation of current frame's image after renderFinishedSemaphore[currentFrame] is signalled
-    GSGE_CHECK_RESULT(vkQueuePresentKHR(device->getPresentQueue(), &presentInfo));
+    VkResult presentResult = vkQueuePresentKHR(device->getPresentQueue(), &presentInfo);
+    if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR)
+    {
+        isResizing = true;
+    }
+    else
+    {
+        GSGE_CHECK_RESULT(presentResult);
+    }
     currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
 }
 
