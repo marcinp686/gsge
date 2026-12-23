@@ -608,7 +608,7 @@ void vulkan::drawFrame()
 
     VkSemaphoreSubmitInfo renderFinishedSemaphoreSubmitInfo{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
-        .semaphore = renderFinishedSemaphores[currentFrame],
+        .semaphore = renderFinishedSemaphores[swapchainImageIndex],
         .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
     };
 
@@ -659,7 +659,7 @@ void vulkan::drawFrame()
     VkPresentInfoKHR presentInfo{
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         .waitSemaphoreCount = 1,
-        .pWaitSemaphores = &renderFinishedSemaphores[currentFrame],
+        .pWaitSemaphores = &renderFinishedSemaphores[swapchainImageIndex],
         .swapchainCount = 1,
         .pSwapchains = &swapchains,
         .pImageIndices = &swapchainImageIndex,
@@ -749,8 +749,10 @@ void vulkan::freeCommandBuffers()
  */
 void vulkan::createSyncObjects()
 {
+    const uint32_t swapchainImageCount = swapchain->getImageCount();
+
     imageAquiredSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
-    renderFinishedSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
+    renderFinishedSemaphores.resize(swapchainImageCount);
     prePresentCompleteSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
     transferFinishedSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
     drawingFinishedFences.resize(MAX_FRAMES_IN_FLIGHT);
@@ -768,11 +770,15 @@ void vulkan::createSyncObjects()
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
     {
         GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &imageAquiredSemaphores[i]));
-        GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]));
         GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &prePresentCompleteSemaphores[i]));
         GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &transferFinishedSemaphores[i]));
         GSGE_CHECK_RESULT(vkCreateFence(*device, &fenceInfo, nullptr, &drawingFinishedFences[i]));
         GSGE_CHECK_RESULT(vkCreateFence(*device, &fenceInfo, nullptr, &transferFinishedFences[i]));
+    }
+
+    for (size_t i = 0; i < swapchainImageCount; ++i)
+    {
+        GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &renderFinishedSemaphores[i]));
     }
 
     GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(drawingFinishedFences, "Drawing finished fence");
@@ -793,12 +799,18 @@ void vulkan::destroySyncObjects()
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
     {
         vkDestroySemaphore(*device, imageAquiredSemaphores[i], nullptr);
-        vkDestroySemaphore(*device, renderFinishedSemaphores[i], nullptr);
         vkDestroySemaphore(*device, prePresentCompleteSemaphores[i], nullptr);
         vkDestroySemaphore(*device, transferFinishedSemaphores[i], nullptr);
         vkDestroyFence(*device, transferFinishedFences[i], nullptr);
         vkDestroyFence(*device, drawingFinishedFences[i], nullptr);
     }
+
+    for (auto &semaphore : renderFinishedSemaphores)
+    {
+        vkDestroySemaphore(*device, semaphore, nullptr);
+    }
+
+    renderFinishedSemaphores.clear();
 
     SPDLOG_TRACE("[Synchronization objects] Destroyed");
 }
