@@ -1,8 +1,28 @@
 #include "scene.h"
 
+namespace
+{
+DirectX::XMMATRIX buildTransformMatrix(const component::transform &transform)
+{
+    using namespace DirectX;
+
+    XMVECTOR translation = XMLoadFloat4(&transform.position);
+    XMVECTOR rotation = XMLoadFloat4(&transform.rotation);
+    XMVECTOR scale = XMLoadFloat4(&transform.scale);
+
+    XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotation);
+    XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
+
+    XMMATRIX result = XMMatrixMultiply(rotationMatrix, scaleMatrix);
+    // CHANGES: Użyto przenośnego XMVectorSetW zamiast MSVC-owego pola unii .m128_f32[3] (ISS-10).
+    result.r[3] = XMVectorSetW(translation, 1.0f);
+    return result;
+}
+} // namespace
+
 void scene::initScene()
 {
-    using namespace DirectX;   
+    using namespace DirectX;
 
     // Camera object
     mainCamera.setPosition(glm::vec3(25.f, -5.0f, -60.0f));
@@ -27,7 +47,7 @@ void scene::initScene()
                     cubes[i], XMFLOAT4A(0.f, 0.f, 0.f, 0.f),
                     XMFLOAT4A(XMConvertToRadians(-30.0f - i / 8000.f), XMConvertToRadians(-15.0f - i / 8000.f), 0.f, 0.f));
                 auto &transform = registry.emplace<component::transform>(cubes[i++]);
-                XMStoreFloat4A(&transform.position, {x * 2.f, y * 2.f, z * 2.f, 0.0f});
+                XMStoreFloat4A(&transform.position, {x * 2.5f, y * 2.5f, z * 2.5f, 0.0f});
                 XMStoreFloat4A(&transform.rotation, XMVectorZero());
                 XMStoreFloat4A(&transform.scale, {0.8f, 0.8f, 0.8f, 0.0f});
             }
@@ -173,7 +193,7 @@ void scene::updateTransformMatrices(float dt)
     // load dt to all components of vector
     XMVECTOR dtVec = XMVectorReplicate(dt);
 
-   for ( auto& entity : view)
+    for (auto &entity : view)
     {
         auto &transform = view.get<component::transform>(entity);
         auto &motion = view.get<component::motion>(entity);
@@ -188,28 +208,31 @@ void scene::updateTransformMatrices(float dt)
         XMVECTOR rotationResult = XMVectorMultiplyAdd(motRotation, dtVec, rotation);
         XMStoreFloat4A(&transform.rotation, rotationResult);
 
+        if (transform.matrixIndex >= hostTransformMatrixBuffer.size())
+            continue;
+        
         XMVECTOR scale = XMLoadFloat4(&transform.scale);
 
         // Not necessary to use translation matrix, just set last row to translation vector
         // XMMATRIX translationMatrix = XMMatrixTranslationFromVector(translationResult);
-        XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotationResult);        
-        
+        XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotationResult);
+
         XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
-        
+
         // XMMATRIX result = XMMatrixMultiply(XMMatrixMultiply(rotationMatrix, scaleMatrix), translationMatrix);
         // It is faster to just set last row to translation vector
         XMMATRIX result = XMMatrixMultiply(rotationMatrix, scaleMatrix);
-        result.r[3] = translationResult;
-        result.r[3].m128_f32[3] = 1.0f;
+        result.r[3] = XMVectorSetW(translationResult, 1.0f);
 
-        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[static_cast<uint32_t>(entity)]), result);
+        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[transform.matrixIndex]), result);
     }
 }
 
 void scene::prepareFrameData()
 {
+    using namespace DirectX;
     ZoneScoped;
-    auto view = registry.view<component::mesh, component::name>();
+    auto view = registry.view<component::mesh, component::transform>();
 
     uint32_t totVertices = 0;
     uint32_t totIndices = 0;
@@ -224,14 +247,29 @@ void scene::prepareFrameData()
         totEntities++;
     }
 
+    vertexBufferOffsets.clear();
+    indexBufferOffsets.clear();
+    hostVertexBuffer.clear();
+    hostVertexNormalBuffer.clear();
+    hostIndexBuffer.clear();
+
     hostTransformMatrixBuffer.resize(totEntities);
+    vertexBufferOffsets.reserve(totEntities);
+    indexBufferOffsets.reserve(totEntities);
     hostVertexBuffer.reserve(totVertices);
     hostVertexNormalBuffer.reserve(totVertices);
     hostIndexBuffer.reserve(totIndices);
 
+    uint32_t nextMatrixIndex = 0;
+
     for (auto entity : view)
     {
         auto &mesh = view.get<component::mesh>(entity);
+        auto &transform = view.get<component::transform>(entity);
+
+        transform.matrixIndex = nextMatrixIndex++;
+        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[transform.matrixIndex]),
+                         buildTransformMatrix(transform));
 
         vertexBufferOffsets.emplace_back(static_cast<uint32_t>(hostVertexBuffer.size()));
         indexBufferOffsets.emplace_back(static_cast<uint32_t>(hostIndexBuffer.size()));
@@ -248,7 +286,7 @@ void scene::prepareFrameData()
 void scene::updateUniformBuffer()
 {
     ZoneScoped;
-    
+
     // ubo.model = tr.transformMatrix;
     ubo.view = mainCamera.getViewMatrix();
     ubo.proj = mainCamera.getProjMatrix();
