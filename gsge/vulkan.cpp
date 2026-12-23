@@ -4,7 +4,21 @@ void vulkan::init()
 {
     instance = std::make_shared<Instance>();
     surface = std::make_shared<Surface>(instance, window);
-    device = std::make_shared<Device>(instance, DeviceCreateOptions{.surface=*surface});
+
+    DeviceCreateOptions deviceOptions{.surface = *surface};
+    if (settings.gpuIndex >= 0)
+    {
+        const auto gpus = Device::enumeratePhysicalDevices(*instance, deviceOptions);
+        if (static_cast<size_t>(settings.gpuIndex) >= gpus.size())
+        {
+            SPDLOG_ERROR("[Vulkan] Requested --gpu={} is out of range (available GPUs: 0..{})", settings.gpuIndex,
+                         gpus.empty() ? 0 : gpus.size() - 1);
+            throw std::out_of_range("Requested GPUindex is out of range!");
+        }
+        deviceOptions.physicalDevice = gpus[static_cast<size_t>(settings.gpuIndex)].handle;
+    }
+
+    device = std::make_shared<Device>(instance, deviceOptions);
     swapchain = std::make_shared<Swapchain>(device, window, surface);
     renderPass = std::make_shared<RenderPass>(device, swapchain);
     framebuffer = std::make_shared<Framebuffer>(device, swapchain, renderPass);
@@ -82,7 +96,7 @@ vulkan::~vulkan()
 void vulkan::update()
 {
     ZoneScoped;
-        
+
     if (isResizing)
     {
         surface->queryCapabilities(device->getPhysicalDeviceHandle());
@@ -92,19 +106,19 @@ void vulkan::update()
         handleSurfaceResize();
         isResizing = false;
     }
-    
+
     // Wait for the current frame to be finished
     GSGE_CHECK_RESULT(vkWaitForFences(*device, 1, &drawingFinishedFences[currentFrame], VK_TRUE, UINT64_MAX));
     // Reset a fence indicating that drawing has been finished
     GSGE_CHECK_RESULT(vkResetFences(*device, 1, &drawingFinishedFences[currentFrame]));
-    
+
     acquireNextImage();
     if (isResizing)
         return;
 
     FrameMark;
     updateTransformMatrixBuffer(currentFrame);
-    updateUniformBuffer(currentFrame);    
+    updateUniformBuffer(currentFrame);
 
     drawFrame();
 }
@@ -557,7 +571,7 @@ void vulkan::recordGraphicsCommandBuffer(VkCommandBuffer commandBuffer, uint32_t
 
 void vulkan::drawFrame()
 {
-    
+
     recordGraphicsCommandBuffer(graphicsCommandBuffers[currentFrame], swapchainImageIndex);
     recordPresentCommandBuffer(presentCommandBuffers[currentFrame], swapchainImageIndex);
 
@@ -611,7 +625,6 @@ void vulkan::drawFrame()
 
     GSGE_CHECK_RESULT(
         vkQueueSubmit2(device->getGraphicsQueue(), 1, &graphicsQueueSubmitInfo, drawingFinishedFences[currentFrame]));
-
 
     //// present queue submission
     // VkSemaphoreSubmitInfo prePresentCompleteSemaphoreInfo{
@@ -1075,7 +1088,7 @@ void vulkan::createDescriptorSetLayouts()
     };
 
     GSGE_CHECK_RESULT(vkCreateDescriptorSetLayout(*device, &layoutInfo, nullptr, &descriptorSetLayout));
-    
+
     SPDLOG_TRACE("[Descriptor set layouts] Created");
 }
 

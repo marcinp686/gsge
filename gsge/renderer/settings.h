@@ -29,7 +29,8 @@ class Settings
     void parseCmdParams(std::vector<std::string_view> params);
 
     int monitorIndex{0};
-    int monitorCount{0};    
+    int monitorCount{0};   
+    int gpuIndex{-1};
 
     // Application related settings
     std::string appName{"GSGE"};

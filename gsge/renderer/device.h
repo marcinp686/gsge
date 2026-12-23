@@ -58,6 +58,8 @@ struct PhysicalDeviceInfo
     bool supportsTransfer{false};
     bool supportsPresent{false};
     bool supportsSwapchainExtension{false};
+    bool hasDedicatedCompute{false};
+    bool hasDedicatedTransfer{false};
     uint64_t score{0};
 };
 

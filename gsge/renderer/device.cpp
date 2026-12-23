@@ -189,8 +189,6 @@ std::vector<PhysicalDeviceInfo> Device::enumeratePhysicalDevices(VkInstance inst
         throw std::runtime_error("[Device] Failed to find GPUs with Vulkan support!");
     }
 
-    SPDLOG_INFO("[Device] Found {} Vulkan physical device(s)", deviceCount);
-
     std::vector<VkPhysicalDevice> devices(deviceCount);
     GSGE_CHECK_RESULT(vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data()));
 
@@ -259,6 +257,10 @@ PhysicalDeviceInfo Device::evaluatePhysicalDevice(VkPhysicalDevice dev, const De
             info.supportsCompute = true;
         if ((flags & VK_QUEUE_TRANSFER_BIT) != 0)
             info.supportsTransfer = true;
+        if ((flags & VK_QUEUE_COMPUTE_BIT) != 0 && (flags & VK_QUEUE_GRAPHICS_BIT) == 0)
+            info.hasDedicatedCompute = true;
+        if ((flags & VK_QUEUE_TRANSFER_BIT) != 0 && (flags & VK_QUEUE_GRAPHICS_BIT) == 0 && (flags & VK_QUEUE_COMPUTE_BIT) == 0)
+            info.hasDedicatedTransfer = true;
 
         // Check for present support if surface handle is defined
         if (options.surface != VK_NULL_HANDLE && !info.supportsPresent)
@@ -314,20 +316,36 @@ PhysicalDeviceInfo Device::evaluatePhysicalDevice(VkPhysicalDevice dev, const De
 
     uint64_t score = 0;
 
-    // Discrete GPUs have a significant performance advantage
-    if (info.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
+    switch (info.deviceType)
+    {
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+        score += 100000;
+        break;
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+        score += 10000;
+        break;
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+        score += 1000;
+        break;
+    default:
+        score += 100;
+        break;
+    }
+
+    score += std::min<uint64_t>(info.totalDeviceLocalMemoryMB, 65536ULL);
+    if (info.hasDedicatedCompute)
+        score += 2000;
+    if (info.hasDedicatedTransfer)
         score += 1000;
 
-    // Calculate the score's vram capacity part
-    score += info.totalDeviceLocalMemoryMB;
-    score += info.maxBufferSizeMB;
-    score += deviceProperties2.properties.limits.maxImageDimension2D;
+    score += deviceProperties2.properties.limits.maxImageDimension2D / 16ULL;
 
     info.score = score;
 
-    SPDLOG_DEBUG("[Device] Evaluated '{}': type={}, Vulkan={}, VRAM={} MB, maxBufferSize={} MB, present={}, score={}", info.name,
-                 deviceTypeToString(info.deviceType), formatApiVersion(info.apiVersion), info.totalDeviceLocalMemoryMB,
-                 info.maxBufferSizeMB, info.supportsPresent, info.score);
+    SPDLOG_DEBUG("[Device] Evaluated '{}': type={}, Vulkan={}, VRAM={} MB, maxBufferSize={} MB, dedCompute={}, dedTransfer={}, "
+                 "present={}, score={}",
+                 info.name, deviceTypeToString(info.deviceType), formatApiVersion(info.apiVersion), info.totalDeviceLocalMemoryMB,
+                 info.maxBufferSizeMB, info.hasDedicatedCompute, info.hasDedicatedTransfer, info.supportsPresent, info.score);
 
     return info;
 }
@@ -360,6 +378,7 @@ void Device::pickPhysicalDevice()
     }
 
 #if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_INFO
+    SPDLOG_INFO("[Device] Found {} Vulkan physical device(s)", candidates.size());
     const char *modeStr = (createOptions.surface != VK_NULL_HANDLE) ? "present" : "headless";
     const char *selectModeStr = manualSelection ? "manual" : "auto";
     for (size_t idx = 0; idx < candidates.size(); ++idx)
@@ -391,7 +410,7 @@ void Device::pickPhysicalDevice()
     physDevFeaturesAvailable.v11.pNext = &physDevFeaturesAvailable.v12;
     physDevFeaturesAvailable.v10.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     physDevFeaturesAvailable.v10.pNext = &physDevFeaturesAvailable.v11;
-    vkGetPhysicalDeviceFeatures2(physicalDevice, &physDevFeaturesAvailable.v10);    
+    vkGetPhysicalDeviceFeatures2(physicalDevice, &physDevFeaturesAvailable.v10);
 }
 
 void Device::findQueueFamilies()
