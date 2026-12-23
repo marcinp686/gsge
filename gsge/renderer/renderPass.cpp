@@ -136,10 +136,10 @@ RenderPass::RenderPass(std::shared_ptr<Device> &device, std::shared_ptr<Swapchai
     // Memory barrier to synchronize access to multisample image
     VkMemoryBarrier2 multisampleAttachmentMB{
         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .srcStageMask = VK_PIPELINE_STAGE_2_RESOLVE_BIT,
-        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+        .srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
         .dstStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT_KHR,
+        .dstAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
     };
     // https://vulkan.lunarg.com/doc/view/1.3.250.1/windows/1.3-extensions/vkspec.html#synchronization-access-masks
     VkSubpassDependency2 multisampleAttachmentDep{
@@ -152,8 +152,8 @@ RenderPass::RenderPass(std::shared_ptr<Device> &device, std::shared_ptr<Swapchai
 
     std::vector<VkSubpassDependency2> dependencies;
 
-    //if (!settings.Renderer.msaa.enabled)
-        dependencies.push_back(singlesampleAttachmentDep1);
+    // if (!settings.Renderer.msaa.enabled)
+    dependencies.push_back(singlesampleAttachmentDep1);
     dependencies.push_back(singlesampleAttachmentDep2);
     dependencies.push_back(depthAttachmentDep1);
     if (settings.Renderer.msaa.enabled)
