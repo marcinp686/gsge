@@ -10,15 +10,16 @@ CommandPool::CommandPool(std::shared_ptr<Device> &device, uint32_t queueIndex, c
 
     GSGE_CHECK_RESULT(vkCreateCommandPool(*device, &poolInfo, nullptr, &pool));
 
-    if (!strlen(name))
+    if (strlen(name))
         GSGE_DEBUGGER_SET_OBJECT_NAME(pool, name);
 
     SPDLOG_TRACE("[Command pool] Created {}", name);
+    poolName = std::string(name);
 }
 
 CommandPool::~CommandPool()
 {
     vkDestroyCommandPool(*device, pool, nullptr);
 
-    SPDLOG_TRACE("[Command pool] Destroyed");
+    SPDLOG_TRACE("[Command pool] {} destroyed", poolName);
 }

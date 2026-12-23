@@ -21,7 +21,8 @@ class CommandPool
 
   private:
     std::shared_ptr<Device> device;
-    
+    std::string poolName;
+
     VkCommandPool pool = VK_NULL_HANDLE;
     
     GSGE_DEBUGGER_INSTANCE_DECL;

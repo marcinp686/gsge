@@ -34,7 +34,6 @@ void vulkan::init()
 
     graphicsCommandPool = std::make_unique<CommandPool>(device, device->getGraphicsQueueFamilyIdx(), "Graphics command pool");
     transferCommandPool = std::make_unique<CommandPool>(device, device->getTransferQueueFamilyIdx(), "Transfer command pool");
-    presentCommandPool = std::make_unique<CommandPool>(device, device->getPresentQueueFamilyIdx(), "Present command pool");
 
     // 4. create descriptor pool
     createDescriptorPool();
@@ -52,7 +51,6 @@ void vulkan::init()
     createDescriptorSets();
 
     createGraphicsCommandBuffers();
-    createPresentCommandBuffers();
 }
 
 vulkan::~vulkan()
@@ -364,56 +362,6 @@ void vulkan::createTransferCommandBuffers()
     SPDLOG_TRACE("[Transfer command buffers] Created");
 }
 
-void vulkan::createPresentCommandBuffers()
-{
-    presentCommandBuffers.resize(MAX_FRAMES_IN_FLIGHT);
-    VkCommandBufferAllocateInfo allocInfo{
-        .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-        .commandPool = *presentCommandPool,
-        .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
-        .commandBufferCount = static_cast<uint32_t>(presentCommandBuffers.size()),
-    };
-
-    GSGE_CHECK_RESULT(vkAllocateCommandBuffers(*device, &allocInfo, presentCommandBuffers.data()));
-
-    GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(presentCommandBuffers, "Present command buffer");
-    SPDLOG_TRACE("[Present command buffers] Created");
-}
-
-void vulkan::recordPresentCommandBuffer(VkCommandBuffer commandBuffer, uint32_t imageIndex)
-{
-    VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-    GSGE_CHECK_RESULT(vkBeginCommandBuffer(commandBuffer, &beginInfo));
-
-    if (device->getGraphicsQueueFamilyIdx() != device->getPresentQueueFamilyIdx())
-    {
-        // A layout transition which happens as part of an ownership transfer needs to be specified twice; one for the
-        // release, and one for the acquire. No srcStage/AccessMask is needed, waiting for a semaphore does that
-        // automatically (all commands in submitted queue need to be finished before semaphore signal).
-        // No dstStage/AccessMask is needed, signalling a semaphore does that automatically.
-        VkImageMemoryBarrier2 presentImageAO_MB = {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-            //.oldLayout = VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL, Renderpass handles that
-            //.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, Renderpass handles that
-            .srcQueueFamilyIndex = device->getGraphicsQueueFamilyIdx(),
-            .dstQueueFamilyIndex = device->getPresentQueueFamilyIdx(),
-            .image = swapchain->getImage(imageIndex),
-            .subresourceRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
-        };
-
-        VkDependencyInfo presentImageAOMBdepInfo = {
-            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-            .imageMemoryBarrierCount = 1,
-            .pImageMemoryBarriers = &presentImageAO_MB,
-        };
-
-        vkCmdPipelineBarrier2(presentCommandBuffers[currentFrame], &presentImageAOMBdepInfo);
-    }
-
-    // End command buffer
-    GSGE_CHECK_RESULT(vkEndCommandBuffer(commandBuffer));
-}
-
 void vulkan::acquireNextImage()
 {
     VkAcquireNextImageInfoKHR acquireInfo{
@@ -574,7 +522,6 @@ void vulkan::drawFrame()
 {
 
     recordGraphicsCommandBuffer(graphicsCommandBuffers[currentFrame], swapchainImageIndex);
-    recordPresentCommandBuffer(presentCommandBuffers[currentFrame], swapchainImageIndex);
 
     // Graphics queue submit info
     VkCommandBufferSubmitInfo graphicsCommandBufferSubmitInfo{
@@ -733,7 +680,6 @@ void vulkan::createSyncObjects()
 
     imageAquiredSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
     renderFinishedSemaphores.resize(swapchainImageCount);
-    prePresentCompleteSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
     transferFinishedSemaphores.resize(MAX_FRAMES_IN_FLIGHT);
     drawingFinishedFences.resize(MAX_FRAMES_IN_FLIGHT);
     transferFinishedFences.resize(MAX_FRAMES_IN_FLIGHT);
@@ -750,7 +696,6 @@ void vulkan::createSyncObjects()
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
     {
         GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &imageAquiredSemaphores[i]));
-        GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &prePresentCompleteSemaphores[i]));
         GSGE_CHECK_RESULT(vkCreateSemaphore(*device, &semaphoreInfo, nullptr, &transferFinishedSemaphores[i]));
         GSGE_CHECK_RESULT(vkCreateFence(*device, &fenceInfo, nullptr, &drawingFinishedFences[i]));
         GSGE_CHECK_RESULT(vkCreateFence(*device, &fenceInfo, nullptr, &transferFinishedFences[i]));
@@ -765,7 +710,6 @@ void vulkan::createSyncObjects()
     GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(transferFinishedFences, "Transfer finished fence");
     GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(imageAquiredSemaphores, "Image acquired semaphore");
     GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(renderFinishedSemaphores, "Render finished semaphore");
-    GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(prePresentCompleteSemaphores, "Pre-present complete semaphore");
     GSGE_DEBUGGER_SET_INDEXED_OBJECT_NAME(transferFinishedSemaphores, "Transfer finished semaphore");
     SPDLOG_TRACE("[Synchronization objects] Created");
 }
@@ -779,7 +723,6 @@ void vulkan::destroySyncObjects()
     for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i)
     {
         vkDestroySemaphore(*device, imageAquiredSemaphores[i], nullptr);
-        vkDestroySemaphore(*device, prePresentCompleteSemaphores[i], nullptr);
         vkDestroySemaphore(*device, transferFinishedSemaphores[i], nullptr);
         vkDestroyFence(*device, transferFinishedFences[i], nullptr);
         vkDestroyFence(*device, drawingFinishedFences[i], nullptr);
