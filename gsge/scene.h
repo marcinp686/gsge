@@ -40,7 +40,7 @@ class scene
 
     std::vector<glm::vec3> &getVertexLump();
     std::vector<glm::vec3> &getNormalLump();
-    std::vector<glm::u16> &getIndexLump();
+    std::vector<uint32_t> &getIndexLump();
     std::vector<uint32_t> &getVertexOffsets();
     std::vector<uint32_t> &getIndexOffsets();
     std::vector<DirectX::XMMATRIX> &getTransformMatricesLump();
@@ -51,7 +51,7 @@ class scene
 
   private:
     entt::registry registry;
-    entt::entity suzanne, suzanne_smooth, icoSphere, testCube, companionCube, squareFloor, simpleCube, plane, lightGizmo;
+    entt::entity suzanne, suzanne_smooth, icoSphere, testCube, companionCube, squareFloor, simpleCube, plane, lightGizmo, donut;
 
     static constexpr int c_arraySize = 20;
     std::array<entt::entity, c_arraySize * c_arraySize * c_arraySize> cubes;
@@ -62,6 +62,6 @@ class scene
     std::vector<uint32_t> indexBufferOffsets;
     std::vector<glm::vec3> hostVertexBuffer;
     std::vector<glm::vec3> hostVertexNormalBuffer;
-    std::vector<glm::u16> hostIndexBuffer;
+    std::vector<uint32_t> hostIndexBuffer;
     std::vector<DirectX::XMMATRIX> hostTransformMatrixBuffer; // TODO: change model to normal matrix in future
 };

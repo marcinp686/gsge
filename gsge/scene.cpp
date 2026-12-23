@@ -1,8 +1,28 @@
 #include "scene.h"
 
+namespace
+{
+DirectX::XMMATRIX buildTransformMatrix(const component::transform &transform)
+{
+    using namespace DirectX;
+
+    XMVECTOR translation = XMLoadFloat4(&transform.position);
+    XMVECTOR rotation = XMLoadFloat4(&transform.rotation);
+    XMVECTOR scale = XMLoadFloat4(&transform.scale);
+
+    XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotation);
+    XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
+
+    XMMATRIX result = XMMatrixMultiply(rotationMatrix, scaleMatrix);
+    // CHANGES: Użyto przenośnego XMVectorSetW zamiast MSVC-owego pola unii .m128_f32[3] (ISS-10).
+    result.r[3] = XMVectorSetW(translation, 1.0f);
+    return result;
+}
+} // namespace
+
 void scene::initScene()
 {
-    using namespace DirectX;   
+    using namespace DirectX;
 
     // Camera object
     mainCamera.setPosition(glm::vec3(25.f, -5.0f, -60.0f));
@@ -16,6 +36,7 @@ void scene::initScene()
     squareFloor = registry.create();
     simpleCube = registry.create();
     lightGizmo = registry.create();
+    donut = registry.create();
 
     size_t i = 0;
     for (size_t y = 0; y < c_arraySize; y++)
@@ -27,7 +48,7 @@ void scene::initScene()
                     cubes[i], XMFLOAT4A(0.f, 0.f, 0.f, 0.f),
                     XMFLOAT4A(XMConvertToRadians(-30.0f - i / 8000.f), XMConvertToRadians(-15.0f - i / 8000.f), 0.f, 0.f));
                 auto &transform = registry.emplace<component::transform>(cubes[i++]);
-                XMStoreFloat4A(&transform.position, {x * 2.f, y * 2.f, z * 2.f, 0.0f});
+                XMStoreFloat4A(&transform.position, {x * 2.5f, y * 2.5f, z * 2.5f, 0.0f});
                 XMStoreFloat4A(&transform.rotation, XMVectorZero());
                 XMStoreFloat4A(&transform.scale, {0.8f, 0.8f, 0.8f, 0.0f});
             }
@@ -40,6 +61,7 @@ void scene::initScene()
     registry.emplace<component::name>(squareFloor, "squareFloor");
     registry.emplace<component::name>(simpleCube, "simpleCube");
     registry.emplace<component::name>(lightGizmo, "lightGizmo");
+    registry.emplace<component::name>(donut, "donut");
 
     registry.emplace<component::mesh>(suzanne);
     registry.emplace<component::mesh>(suzanne_smooth);
@@ -49,6 +71,7 @@ void scene::initScene()
     registry.emplace<component::mesh>(squareFloor);
     registry.emplace<component::mesh>(simpleCube);
     registry.emplace<component::mesh>(lightGizmo);
+    registry.emplace<component::mesh>(donut);
 
     registry.emplace<component::motion>(suzanne, XMFLOAT4A(0.6f, 0.f, 0.f, 0.f),
                                         XMFLOAT4A(0.0f, XMConvertToRadians(60.0f), 0.0f, 0.0f));
@@ -66,6 +89,10 @@ void scene::initScene()
         simpleCube, XMFLOAT4A(0.f, 0.f, 0.f, 0.f),
         XMFLOAT4A(XMConvertToRadians(30.f), XMConvertToRadians(20.f), XMConvertToRadians(10.f), 0.0f));
     registry.emplace<component::motion>(lightGizmo, XMFLOAT4A(0.f, 0.f, 0.f, 0.f), XMFLOAT4A(0.f, 0.f, 0.f, 0.f));
+    
+    registry.emplace<component::motion>(donut, XMFLOAT4A(0.0f, 0.f, 0.f, 0.f),
+                                        XMFLOAT4A(0.0f, XMConvertToRadians(15.0f), XMConvertToRadians(10.0f), 0.0f));
+
 
     registry.emplace<component::transform>(suzanne, XMFLOAT4A(0, -5, 4, 0));
     registry.emplace<component::transform>(suzanne_smooth, XMFLOAT4A(5, -5, 4, 0.f), XMFLOAT4A(0, 0, 0, 0),
@@ -78,6 +105,7 @@ void scene::initScene()
     registry.emplace<component::transform>(simpleCube, XMFLOAT4A(35, -5, 4, 0.f));
     registry.emplace<component::transform>(lightGizmo, XMFLOAT4A(ubo.lightPos.x, ubo.lightPos.y, ubo.lightPos.z, 0.f),
                                            XMFLOAT4A(0, 0, 0, 0), XMFLOAT4A(0.5f, 0.5f, 0.5f, 0.f));
+    registry.emplace<component::transform>(donut, XMFLOAT4A(20, -10, 6, 0),XMFLOAT4A(0,0,0,0),XMFLOAT4A(10,10,10,0));
 
     loadModel(suzanne, "models/suzanne.fbx");
     loadModel(suzanne_smooth, "models/suzanne_smooth.fbx");
@@ -87,6 +115,7 @@ void scene::initScene()
     loadModel(squareFloor, "models/squareFloor.fbx");
     loadModel(simpleCube, "models/simpleCube.fbx");
     loadModel(lightGizmo, "models/icoSphere.fbx");
+    loadModel(donut, "models/kettles.fbx");
 
     for (int i = 0; i < cubes.size(); i++)
     {
@@ -103,8 +132,7 @@ void scene::loadModel(entt::entity entity, std::string fileName, uint32_t meshId
 {
     Assimp::Importer importer;
 
-    std::vector<glm::vec3> vertices;
-    std::vector<glm::u16> indices;
+    std::vector<uint32_t> indices;
     std::vector<glm::vec3> vertexNormals;
 
     // Needs to have aiProcess_FlipWindingOrder ENABLED!!!
@@ -115,45 +143,53 @@ void scene::loadModel(entt::entity entity, std::string fileName, uint32_t meshId
     const aiScene *aiScene =
         importer.ReadFile(fileName, aiProcess_Triangulate | aiProcess_FlipWindingOrder | aiProcess_JoinIdenticalVertices);
 
-    if (aiScene != nullptr)
+    if (aiScene == nullptr || meshId >= aiScene->mNumMeshes)
     {
-        SPDLOG_INFO("[Scene] Loaded " + fileName + " model. Meshes: " + std::to_string(aiScene->mNumMeshes) +
-                    ", vertices: " + std::to_string(aiScene->mMeshes[meshId]->mNumVertices));
-    }
-    else
-    {
-        SPDLOG_ERROR("[Scene] Failed to load model {}. Error: {}", fileName, importer.GetErrorString());
+        SPDLOG_ERROR("[Scene] Failed to load model {} (meshId={}). Error: {}", fileName, meshId,
+                     aiScene == nullptr ? importer.GetErrorString() : "meshId out of range");
         throw std::runtime_error("IO error");
     }
 
-    for (size_t i = 0; i < aiScene->mMeshes[meshId]->mNumFaces; i++)
+    const aiMesh *loadedMesh = aiScene->mMeshes[meshId];
+    SPDLOG_INFO("[Scene] Loaded {} model. Meshes: {}, vertices: {}", fileName, aiScene->mNumMeshes, loadedMesh->mNumVertices);
+
+    indices.reserve(static_cast<size_t>(loadedMesh->mNumFaces) * 3);
+    for (uint32_t i = 0; i < loadedMesh->mNumFaces; ++i)
     {
-        indices.push_back(aiScene->mMeshes[meshId]->mFaces[i].mIndices[0]);
-        indices.push_back(aiScene->mMeshes[meshId]->mFaces[i].mIndices[1]);
-        indices.push_back(aiScene->mMeshes[meshId]->mFaces[i].mIndices[2]);
+        const aiFace &face = loadedMesh->mFaces[i];
+        if (face.mNumIndices != 3)
+            continue;
+
+        indices.push_back(face.mIndices[0]);
+        indices.push_back(face.mIndices[1]);
+        indices.push_back(face.mIndices[2]);
     }
 
-    for (size_t i = 0; i < aiScene->mMeshes[meshId]->mNumVertices; ++i)
+    vertexNormals.reserve(loadedMesh->mNumVertices);
+    if (loadedMesh->HasNormals())
     {
-        aiVector3D n = aiScene->mMeshes[meshId]->mNormals[i];
-        vertexNormals.push_back(glm::vec3(n.x, n.y, n.z));
+        for (uint32_t i = 0; i < loadedMesh->mNumVertices; ++i)
+        {
+            const aiVector3D &n = loadedMesh->mNormals[i];
+            vertexNormals.emplace_back(n.x, n.y, n.z);
+        }
+    }
+    else
+    {
+        SPDLOG_WARN("[Scene] Model {} (meshId={}) has no normals - using default up vector", fileName, meshId);
+        vertexNormals.assign(loadedMesh->mNumVertices, glm::vec3(0.0f, 1.0f, 0.0f));
     }
 
-    glm::vec3 *pVertices = reinterpret_cast<glm::vec3 *>(aiScene->mMeshes[meshId]->mVertices);
-    uint32_t nVertices = aiScene->mMeshes[meshId]->mNumVertices;
-    uint32_t nFaces = aiScene->mMeshes[meshId]->mNumFaces;
-
-    glm::u16 *pIndices = indices.data();
-    glm::vec3 *pNormals = vertexNormals.data();
+    const glm::vec3 *pVertices = reinterpret_cast<const glm::vec3 *>(loadedMesh->mVertices);
+    const uint32_t nVertices = loadedMesh->mNumVertices;
 
     auto &meshComp = registry.get<component::mesh>(entity);
     meshComp.vertices.assign(pVertices, pVertices + nVertices);
-    meshComp.indices.assign(pIndices, pIndices + static_cast<size_t>(nFaces) * 3);
-    meshComp.normals.assign(pNormals, pNormals + nVertices);
     meshComp.nVertices = nVertices;
-    meshComp.nIndices = nFaces * 3;
-    meshComp.nFaces = nFaces;
-
+    meshComp.nIndices = static_cast<uint32_t>(indices.size());
+    meshComp.nFaces = meshComp.nIndices / 3;
+    meshComp.indices = std::move(indices);
+    meshComp.normals = std::move(vertexNormals);
     auto view = registry.view<component::transform, component::motion>();
 }
 
@@ -173,7 +209,7 @@ void scene::updateTransformMatrices(float dt)
     // load dt to all components of vector
     XMVECTOR dtVec = XMVectorReplicate(dt);
 
-   for ( auto& entity : view)
+    for (auto &entity : view)
     {
         auto &transform = view.get<component::transform>(entity);
         auto &motion = view.get<component::motion>(entity);
@@ -188,28 +224,31 @@ void scene::updateTransformMatrices(float dt)
         XMVECTOR rotationResult = XMVectorMultiplyAdd(motRotation, dtVec, rotation);
         XMStoreFloat4A(&transform.rotation, rotationResult);
 
+        if (transform.matrixIndex >= hostTransformMatrixBuffer.size())
+            continue;
+
         XMVECTOR scale = XMLoadFloat4(&transform.scale);
 
         // Not necessary to use translation matrix, just set last row to translation vector
         // XMMATRIX translationMatrix = XMMatrixTranslationFromVector(translationResult);
-        XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotationResult);        
-        
+        XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotationResult);
+
         XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
-        
+
         // XMMATRIX result = XMMatrixMultiply(XMMatrixMultiply(rotationMatrix, scaleMatrix), translationMatrix);
         // It is faster to just set last row to translation vector
         XMMATRIX result = XMMatrixMultiply(rotationMatrix, scaleMatrix);
-        result.r[3] = translationResult;
-        result.r[3].m128_f32[3] = 1.0f;
+        result.r[3] = XMVectorSetW(translationResult, 1.0f);
 
-        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[static_cast<uint32_t>(entity)]), result);
+        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[transform.matrixIndex]), result);
     }
 }
 
 void scene::prepareFrameData()
 {
+    using namespace DirectX;
     ZoneScoped;
-    auto view = registry.view<component::mesh, component::name>();
+    auto view = registry.view<component::mesh, component::transform>();
 
     uint32_t totVertices = 0;
     uint32_t totIndices = 0;
@@ -224,14 +263,29 @@ void scene::prepareFrameData()
         totEntities++;
     }
 
+    vertexBufferOffsets.clear();
+    indexBufferOffsets.clear();
+    hostVertexBuffer.clear();
+    hostVertexNormalBuffer.clear();
+    hostIndexBuffer.clear();
+
     hostTransformMatrixBuffer.resize(totEntities);
+    vertexBufferOffsets.reserve(totEntities);
+    indexBufferOffsets.reserve(totEntities);
     hostVertexBuffer.reserve(totVertices);
     hostVertexNormalBuffer.reserve(totVertices);
     hostIndexBuffer.reserve(totIndices);
 
+    uint32_t nextMatrixIndex = 0;
+
     for (auto entity : view)
     {
         auto &mesh = view.get<component::mesh>(entity);
+        auto &transform = view.get<component::transform>(entity);
+
+        transform.matrixIndex = nextMatrixIndex++;
+        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[transform.matrixIndex]),
+                         buildTransformMatrix(transform));
 
         vertexBufferOffsets.emplace_back(static_cast<uint32_t>(hostVertexBuffer.size()));
         indexBufferOffsets.emplace_back(static_cast<uint32_t>(hostIndexBuffer.size()));
@@ -248,7 +302,7 @@ void scene::prepareFrameData()
 void scene::updateUniformBuffer()
 {
     ZoneScoped;
-    
+
     // ubo.model = tr.transformMatrix;
     ubo.view = mainCamera.getViewMatrix();
     ubo.proj = mainCamera.getProjMatrix();
@@ -268,7 +322,7 @@ std::vector<glm::vec3> &scene::getNormalLump()
     return hostVertexNormalBuffer;
 }
 
-std::vector<glm::u16> &scene::getIndexLump()
+std::vector<uint32_t> &scene::getIndexLump()
 {
     return hostIndexBuffer;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -9,7 +10,7 @@ namespace component
 struct mesh
 {
     std::vector<glm::vec3> vertices;
-    std::vector<glm::u16> indices;
+    std::vector<uint32_t> indices;
     std::vector<glm::vec3> normals;
 
     uint32_t nVertices = 0;

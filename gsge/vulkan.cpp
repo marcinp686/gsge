@@ -467,7 +467,7 @@ void vulkan::recordGraphicsCommandBuffer(VkCommandBuffer commandBuffer, uint32_t
     std::vector<VkBuffer> vertexBuffers = {vertexBuffer, vertexNormalsBuffer};
     std::vector<VkDeviceSize> vertexBuffersOffsets = {0, 0};
     vkCmdBindVertexBuffers(commandBuffer, 0, 2, vertexBuffers.data(), vertexBuffersOffsets.data());
-    vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT16);
+    vkCmdBindIndexBuffer(commandBuffer, indexBuffer, 0, VK_INDEX_TYPE_UINT32);
 
     // Bind descriptors (uniform buffers, etc)
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &descriptorSets[currentFrame],
@@ -814,7 +814,7 @@ void vulkan::prepareVertexData(glm::vec3 *dataPtr, size_t len)
     vertices.assign(dataPtr, dataPtr + len);
 }
 
-void vulkan::prepareIndexData(glm::u16 *dataPtr, size_t len)
+void vulkan::prepareIndexData(const uint32_t *dataPtr, size_t len)
 {
     indices.assign(dataPtr, dataPtr + len);
 }

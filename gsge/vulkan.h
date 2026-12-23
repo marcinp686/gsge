@@ -32,7 +32,7 @@ class vulkan
     void update();
 
     void prepareVertexData(glm::vec3 *dataPtr, size_t length);
-    void prepareIndexData(glm::u16 *dataPtr, size_t length);
+    void prepareIndexData(const uint32_t *dataPtr, size_t length);
     void prepareNormalsData(glm::vec3 *dataPtr, size_t len);
     void prepareIndexOffsets(std::vector<uint32_t> data);
     void prepareVertexOffsets(std::vector<uint32_t> data);
@@ -103,7 +103,7 @@ class vulkan
     UniformBufferObject local_ubo;
 
     std::vector<glm::vec3> vertices;
-    std::vector<glm::u16> indices;
+    std::vector<uint32_t> indices;
     std::vector<glm::vec3> vertexNormals;
     std::vector<uint32_t> indexOffsets;
     std::vector<uint32_t> vertexOffsets;
