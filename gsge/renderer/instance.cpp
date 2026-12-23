@@ -44,6 +44,19 @@ Instance::Instance()
 
         createInfo.pNext = (VkDebugUtilsMessengerCreateInfoEXT *)&debugCreateInfo;
     }
+
+    std::array<VkValidationFeatureEnableEXT, 1> enabledValidationFeatures = {
+        VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT,
+    };
+
+    VkValidationFeaturesEXT validationFeatures{
+        .sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT,
+        .pNext = createInfo.pNext,
+        .enabledValidationFeatureCount = static_cast<uint32_t>(enabledValidationFeatures.size()),
+        .pEnabledValidationFeatures = enabledValidationFeatures.data(),
+    };
+    createInfo.pNext = &validationFeatures;
+
 #endif
 
     GSGE_CHECK_RESULT(vkCreateInstance(&createInfo, nullptr, &instance));
@@ -69,6 +82,7 @@ void Instance::prepareExtensionList()
 {
 #ifndef NDEBUG
     instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    instanceExtensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
 #endif // !NDEBUG
 
     // get required extensions for glfw, basically VK_KHR_SURFACE and win32_something
