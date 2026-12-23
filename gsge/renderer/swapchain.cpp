@@ -8,6 +8,47 @@
 
 #include "swapchain.h"
 
+namespace // Helper functions to display formats and presentation modes
+{
+[[maybe_unused]] const char *presentModeToString(VkPresentModeKHR mode)
+{
+    switch (mode)
+    {
+    case VK_PRESENT_MODE_IMMEDIATE_KHR:
+        return "IMMEDIATE (VSync OFF)";
+    case VK_PRESENT_MODE_MAILBOX_KHR:
+        return "MAILBOX";
+    case VK_PRESENT_MODE_FIFO_KHR:
+        return "FIFO (VSync ON)";
+    case VK_PRESENT_MODE_FIFO_RELAXED_KHR:
+        return "FIFO_RELAXED";
+    default:
+        return "OTHER";
+    }
+}
+
+[[maybe_unused]] const char *vkFormatToString(VkFormat format)
+{
+    switch (format)
+    {
+    case VK_FORMAT_B8G8R8A8_SRGB:
+        return "B8G8R8A8_SRGB";
+    case VK_FORMAT_B8G8R8A8_UNORM:
+        return "B8G8R8A8_UNORM";
+    case VK_FORMAT_R8G8B8A8_SRGB:
+        return "R8G8B8A8_SRGB";
+    case VK_FORMAT_R8G8B8A8_UNORM:
+        return "R8G8B8A8_UNORM";
+    case VK_FORMAT_A2B10G10R10_UNORM_PACK32:
+        return "A2B10G10R10_UNORM";
+    case VK_FORMAT_R16G16B16A16_SFLOAT:
+        return "R16G16B16A16_SFLOAT";
+    default:
+        return "OTHER";
+    }
+}
+} // namespace
+
 Swapchain::Swapchain(std::shared_ptr<Device> &device, std::shared_ptr<Window> &window, std::shared_ptr<Surface> &surface)
     : device(device), window(window), surface(surface)
 {
@@ -95,7 +136,11 @@ void Swapchain::createSwapchain()
     extent = swapExtent;
     imageFormat = surfaceFormat.format;
 
-    SPDLOG_TRACE("[Swapchain] Created");
+    const auto caps = surface->getCapabilities();
+    SPDLOG_INFO(
+        "[Swapchain] Created: {}x{}, images={} (min={}, max={}), format={}, sharing={}, presentMode={}", swapExtent.width,
+        swapExtent.height, colorImageCount, caps.minImageCount, caps.maxImageCount, vkFormatToString(surfaceFormat.format),
+        createInfo.imageSharingMode == VK_SHARING_MODE_EXCLUSIVE ? "EXCLUSIVE" : "CONCURRENT", presentModeToString(presentMode));
 }
 
 VkSurfaceFormatKHR Swapchain::chooseSwapSurfaceFormat()
@@ -143,7 +188,7 @@ VkPresentModeKHR Swapchain::chooseSwapPresentMode()
     {
         if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR)
         {
-            SPDLOG_INFO("[Swapchain] Present mode: IMMEDIATE (VSync OFF)");
+            SPDLOG_DEBUG("[Swapchain] Selected present mode: IMMEDIATE");
             return mode;
         }
     }
@@ -152,12 +197,12 @@ VkPresentModeKHR Swapchain::chooseSwapPresentMode()
     {
         if (mode == VK_PRESENT_MODE_MAILBOX_KHR)
         {
-            SPDLOG_INFO("[Swapchain] Present mode: MAILBOX");
+            SPDLOG_DEBUG("[Swapchain] Selected present mode: MAILBOX");
             return mode;
         }
     }
 
-    SPDLOG_INFO("[Swapchain] Present mode: FIFO (VSync ON)");
+    SPDLOG_INFO("[Swapchain] Selected present mode: FIFO");
     return VK_PRESENT_MODE_FIFO_KHR;
 }
 

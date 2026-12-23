@@ -41,7 +41,7 @@ Framebuffer::Framebuffer(std::shared_ptr<Device> &device, std::shared_ptr<Swapch
         GSGE_CHECK_RESULT(vkCreateFramebuffer(*device, &framebufferInfo, nullptr, &buffers[i]));
     }
 
-    SPDLOG_TRACE("[Frambuffer(s)] Created");
+    SPDLOG_TRACE("[Framebuffer(s)] Created");
 }
 
 Framebuffer::~Framebuffer()
@@ -68,7 +68,7 @@ Framebuffer::~Framebuffer()
         vkDestroyFramebuffer(*device, buffer, nullptr);
     }
 
-    SPDLOG_TRACE("[Frambuffer(s)] Destroyed");
+    SPDLOG_TRACE("[Framebuffer(s)] Destroyed");
 }
 
 VkImageView &Framebuffer::getDepthImageView(size_t index)

@@ -49,7 +49,7 @@ void Settings::parseCmdParams(std::vector<std::string_view> params)
             try
             {
                 displaySize.width = std::stoi(param.data());
-                SPDLOG_INFO("[Settings] Command line parameter detected - Disply width: {}", displaySize.width);
+                SPDLOG_INFO("[Settings] Command line parameter detected - Display width: {}", displaySize.width);
             }
             catch (const std::invalid_argument &e)
             {

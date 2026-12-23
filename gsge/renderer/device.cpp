@@ -1,5 +1,67 @@
 #include "device.h"
 
+namespace
+{
+[[maybe_unused]] const char *deviceTypeToString(VkPhysicalDeviceType type)
+{
+    switch (type)
+    {
+    case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU:
+        return "Integrated";
+    case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
+        return "Discrete";
+    case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU:
+        return "Virtual";
+    case VK_PHYSICAL_DEVICE_TYPE_CPU:
+        return "CPU";
+    default:
+        return "Other";
+    }
+}
+
+[[maybe_unused]] std::string formatApiVersion(uint32_t apiVersion)
+{
+    return std::to_string(VK_API_VERSION_MAJOR(apiVersion)) + "." + std::to_string(VK_API_VERSION_MINOR(apiVersion)) + "." +
+           std::to_string(VK_API_VERSION_PATCH(apiVersion));
+}
+
+[[maybe_unused]] std::string queueFlagsToString(VkQueueFlags flags)
+{
+    std::string out;
+    auto append = [&out](const char *label) {
+        if (!out.empty())
+            out += ", ";
+        out += label;
+    };
+
+    if ((flags & VK_QUEUE_GRAPHICS_BIT) != 0)
+        append("GRAPHICS");
+    if ((flags & VK_QUEUE_COMPUTE_BIT) != 0)
+        append("COMPUTE");
+    if ((flags & VK_QUEUE_TRANSFER_BIT) != 0)
+        append("TRANSFER");
+    if ((flags & VK_QUEUE_SPARSE_BINDING_BIT) != 0)
+        append("SPARSE");
+    if ((flags & VK_QUEUE_PROTECTED_BIT) != 0)
+        append("PROTECTED");
+#ifdef VK_KHR_video_decode_queue
+    if ((flags & VK_QUEUE_VIDEO_DECODE_BIT_KHR) != 0)
+        append("VIDEO_DECODE");
+#endif
+#ifdef VK_KHR_video_encode_queue
+    if ((flags & VK_QUEUE_VIDEO_ENCODE_BIT_KHR) != 0)
+        append("VIDEO_ENCODE");
+#endif
+#ifdef VK_NV_optical_flow
+    if ((flags & VK_QUEUE_OPTICAL_FLOW_BIT_NV) != 0)
+        append("OPTICAL_FLOW");
+#endif
+
+    return out.empty() ? "NONE" : out;
+}
+
+} // namespace
+
 Device::Device(const std::shared_ptr<Instance> &instance, const DeviceCreateOptions &options)
     : instance(instance), createOptions(options)
 {
@@ -107,7 +169,10 @@ bool Device::checkDeviceExtensionSupport(VkPhysicalDevice dev, const std::vector
             }
         }
         if (!found)
+        {
+            SPDLOG_DEBUG("[Device] Missing required device extension: {}", required);
             return false;
+        }
     }
 
     return true;
@@ -123,6 +188,8 @@ std::vector<PhysicalDeviceInfo> Device::enumeratePhysicalDevices(VkInstance inst
         SPDLOG_CRITICAL("[Device] Failed to find GPUs with Vulkan support!");
         throw std::runtime_error("[Device] Failed to find GPUs with Vulkan support!");
     }
+
+    SPDLOG_INFO("[Device] Found {} Vulkan physical device(s)", deviceCount);
 
     std::vector<VkPhysicalDevice> devices(deviceCount);
     GSGE_CHECK_RESULT(vkEnumeratePhysicalDevices(instance, &deviceCount, devices.data()));
@@ -204,7 +271,10 @@ PhysicalDeviceInfo Device::evaluatePhysicalDevice(VkPhysicalDevice dev, const De
     }
 
     if (info.apiVersion < VK_API_VERSION_1_3)
+    {
+        SPDLOG_WARN("[Device] Skipping '{}': Vulkan API {} < required 1.3.0", info.name, formatApiVersion(info.apiVersion));
         return info; // score = 0
+    }
 
     physicalDeviceFeatures candidateFeatures{};
     candidateFeatures.v13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
@@ -217,16 +287,30 @@ PhysicalDeviceInfo Device::evaluatePhysicalDevice(VkPhysicalDevice dev, const De
     vkGetPhysicalDeviceFeatures2(dev, &candidateFeatures.v10);
 
     if (!candidateFeatures.v13.synchronization2)
+    {
+        SPDLOG_WARN("[Device] Skipping '{}': missing required Vulkan 1.3 feature 'synchronization2'", info.name);
         return info;
+    }
 
     if (options.requireGraphics && (!info.supportsGraphics || !candidateFeatures.v10.features.geometryShader))
+    {
+        SPDLOG_WARN("[Device] Skipping '{}': missing required graphics support (graphicsQueue={}, geometryShader={})", info.name,
+                    info.supportsGraphics, static_cast<bool>(candidateFeatures.v10.features.geometryShader));
         return info;
+    }
 
     if (options.requireCompute && !info.supportsCompute)
+    {
+        SPDLOG_WARN("[Device] Skipping '{}': missing required compute queue family", info.name);
         return info;
+    }
 
     if (options.surface != VK_NULL_HANDLE && (!info.supportsPresent || !info.supportsSwapchainExtension))
+    {
+        SPDLOG_WARN("[Device] Skipping '{}': missing surface presentation support (present={}, VK_KHR_swapchain={})", info.name,
+                    info.supportsPresent, info.supportsSwapchainExtension);
         return info;
+    }
 
     uint64_t score = 0;
 
@@ -241,10 +325,9 @@ PhysicalDeviceInfo Device::evaluatePhysicalDevice(VkPhysicalDevice dev, const De
 
     info.score = score;
 
-    SPDLOG_TRACE("[Device] Evaluated: {} ({}.{}.{}), VRAM={} MB, maxBufferSize={} MB, present={}, score={}", info.name,
-                 VK_API_VERSION_MAJOR(info.apiVersion), VK_API_VERSION_MINOR(info.apiVersion),
-                 VK_API_VERSION_PATCH(info.apiVersion), info.totalDeviceLocalMemoryMB, info.maxBufferSizeMB, info.supportsPresent,
-                 info.score);
+    SPDLOG_DEBUG("[Device] Evaluated '{}': type={}, Vulkan={}, VRAM={} MB, maxBufferSize={} MB, present={}, score={}", info.name,
+                 deviceTypeToString(info.deviceType), formatApiVersion(info.apiVersion), info.totalDeviceLocalMemoryMB,
+                 info.maxBufferSizeMB, info.supportsPresent, info.score);
 
     return info;
 }
@@ -252,28 +335,50 @@ PhysicalDeviceInfo Device::evaluatePhysicalDevice(VkPhysicalDevice dev, const De
 void Device::pickPhysicalDevice()
 {
     const std::vector<PhysicalDeviceInfo> candidates = enumeratePhysicalDevices(*instance, createOptions);
+    const bool manualSelection = (createOptions.physicalDevice != VK_NULL_HANDLE);
 
     // Support two methods - manual GPU selection by the user and automatic ranking
-    if (createOptions.physicalDevice != VK_NULL_HANDLE)
+    if (manualSelection)
     {
-        // Find requested GPU in the candidates list
         auto it = std::find_if(candidates.begin(), candidates.end(),
                                [this](const PhysicalDeviceInfo &c) { return c.handle == createOptions.physicalDevice; });
         if (it == candidates.end() || it->score == 0)
         {
+            SPDLOG_ERROR("[Device] Requested physical device is not available or does not meet requirements!");
             throw std::runtime_error("[Device] Requested physical device is not available or does not meet requirements!");
         }
         selectedDeviceInfo = *it;
     }
     else
     {
-        // Automatic mode - select the first device in the sorted (desc) list
         if (candidates.empty() || candidates.front().score == 0)
         {
+            SPDLOG_ERROR("[Device] Failed to find a suitable GPU!");
             throw std::runtime_error("[Device] Failed to find a suitable GPU!");
         }
         selectedDeviceInfo = candidates.front();
     }
+
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_INFO
+    const char *modeStr = (createOptions.surface != VK_NULL_HANDLE) ? "present" : "headless";
+    const char *selectModeStr = manualSelection ? "manual" : "auto";
+    for (size_t idx = 0; idx < candidates.size(); ++idx)
+    {
+        const auto &c = candidates[idx];
+        const bool isSelected = (c.handle == selectedDeviceInfo.handle);
+        if (isSelected)
+        {
+            SPDLOG_INFO("[Device]   [{}] {} ({}, Vulkan {}, VRAM: {} MB, score: {}) [SELECTED - {}, mode: {}]", idx, c.name,
+                        deviceTypeToString(c.deviceType), formatApiVersion(c.apiVersion), c.totalDeviceLocalMemoryMB, c.score,
+                        selectModeStr, modeStr);
+        }
+        else
+        {
+            SPDLOG_INFO("[Device]   [{}] {} ({}, Vulkan {}, VRAM: {} MB, score: {})", idx, c.name,
+                        deviceTypeToString(c.deviceType), formatApiVersion(c.apiVersion), c.totalDeviceLocalMemoryMB, c.score);
+        }
+    }
+#endif
 
     physicalDevice = selectedDeviceInfo.handle;
     vendorID = selectedDeviceInfo.vendorID;
@@ -286,63 +391,7 @@ void Device::pickPhysicalDevice()
     physDevFeaturesAvailable.v11.pNext = &physDevFeaturesAvailable.v12;
     physDevFeaturesAvailable.v10.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     physDevFeaturesAvailable.v10.pNext = &physDevFeaturesAvailable.v11;
-    vkGetPhysicalDeviceFeatures2(physicalDevice, &physDevFeaturesAvailable.v10);
-
-    SPDLOG_INFO("[Device] Selected GPU: {} (VRAM: {} MB, mode: {}, score: {})", selectedDeviceInfo.name,
-                selectedDeviceInfo.totalDeviceLocalMemoryMB, createOptions.surface != VK_NULL_HANDLE ? "present" : "headless",
-                selectedDeviceInfo.score);
-}
-
-uint64_t Device::rateDeviceSuitability(VkPhysicalDevice dev)
-{
-    VkPhysicalDeviceMaintenance4Properties deviceMaintenance4Properties{};
-    deviceMaintenance4Properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES;
-
-    VkPhysicalDeviceProperties2 deviceProperties2{};
-    deviceProperties2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-    deviceProperties2.pNext = &deviceMaintenance4Properties;
-
-    vkGetPhysicalDeviceProperties2(dev, &deviceProperties2);
-
-    if (deviceProperties2.properties.apiVersion < VK_API_VERSION_1_3)
-        return 0;
-
-    physicalDeviceFeatures candidateFeatures{};
-    candidateFeatures.v13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
-    candidateFeatures.v12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
-    candidateFeatures.v12.pNext = &candidateFeatures.v13;
-    candidateFeatures.v11.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
-    candidateFeatures.v11.pNext = &candidateFeatures.v12;
-    candidateFeatures.v10.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-    candidateFeatures.v10.pNext = &candidateFeatures.v11;
-    vkGetPhysicalDeviceFeatures2(dev, &candidateFeatures.v10);
-
-    uint64_t score = 0;
-
-    std::stringstream deviceInfoStr;
-
-    deviceInfoStr << deviceProperties2.properties.deviceName << " ("
-                  << VK_API_VERSION_MAJOR(deviceProperties2.properties.apiVersion) << "."
-                  << VK_API_VERSION_MINOR(deviceProperties2.properties.apiVersion) << "."
-                  << VK_API_VERSION_PATCH(deviceProperties2.properties.apiVersion)
-                  << "), maxBufferSize=" << static_cast<uint64_t>(deviceMaintenance4Properties.maxBufferSize) / 1024l / 1024l
-                  << " ";
-
-    // Discrete GPUs have a significant performance advantage
-    if (deviceProperties2.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU)
-        score += 1000;
-
-    score += static_cast<uint64_t>(deviceMaintenance4Properties.maxBufferSize) / 1024l / 1024l;
-
-    // Maximum possible size of textures affects graphics quality
-    score += deviceProperties2.properties.limits.maxImageDimension2D;
-
-    if (!candidateFeatures.v10.features.geometryShader || !candidateFeatures.v13.synchronization2)
-        return 0;
-
-    SPDLOG_TRACE("[Device] Evaluated: " + deviceInfoStr.str() + " score: " + std::to_string(score));
-
-    return score;
+    vkGetPhysicalDeviceFeatures2(physicalDevice, &physDevFeaturesAvailable.v10);    
 }
 
 void Device::findQueueFamilies()
@@ -368,6 +417,18 @@ void Device::findQueueFamilies()
         queueFamilies.push_back(QueueFamily{.index = i, .properties = properties, .presentSupport = presentationSupport});
         i++;
     }
+
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
+    SPDLOG_DEBUG("[Device] Available queue families ({}):", queueFamilies.size());
+    for (const auto &family : queueFamilies)
+    {
+        const auto &props = family.properties.queueFamilyProperties;
+        const char *presentStr =
+            (createOptions.surface != VK_NULL_HANDLE) ? (family.presentSupport == VK_TRUE ? "YES" : "NO") : "N/A";
+        SPDLOG_DEBUG("[Device]   Family {}: count={:<2} | flags=[{}] | present={} | timestamps={}b", family.index,
+                     props.queueCount, queueFlagsToString(props.queueFlags), presentStr, props.timestampValidBits);
+    }
+#endif
 
     graphicsQueueFamilyIdx = VK_QUEUE_FAMILY_IGNORED;
     computeQueueFamilyIdx = VK_QUEUE_FAMILY_IGNORED;
@@ -402,6 +463,7 @@ void Device::findQueueFamilies()
             computeQueueFamilyIdx == VK_QUEUE_FAMILY_IGNORED)
         {
             computeQueueFamilyIdx = family.index;
+            SPDLOG_TRACE("[Device] Matched dedicated Async Compute family {}", computeQueueFamilyIdx);
         }
 
         // Preferably find a dedicated transfer queue family that does nothing else
@@ -409,23 +471,42 @@ void Device::findQueueFamilies()
             transferQueueFamilyIdx == VK_QUEUE_FAMILY_IGNORED)
         {
             transferQueueFamilyIdx = family.index;
+            SPDLOG_TRACE("[Device] Matched dedicated DMA Transfer family {}", transferQueueFamilyIdx);
         }
     }
 
     if (createOptions.requireGraphics && graphicsQueueFamilyIdx == VK_QUEUE_FAMILY_IGNORED)
+    {
+        SPDLOG_ERROR("[Device] Failed to find a graphics queue family!");
         throw std::runtime_error("[Device] Failed to find a graphics queue family!");
+    }
+
+    if (graphicsQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED)
+    {
+        SPDLOG_TRACE("[Device] Matched Graphics family {} (presentSupport={})", graphicsQueueFamilyIdx,
+                     queueFamilies[graphicsQueueFamilyIdx].presentSupport == VK_TRUE ? "YES" : "NO");
+    }
 
     // Mix Present with Graphics only when both roles are active and the graphics queue family supports Present
     if (createOptions.surface != VK_NULL_HANDLE && graphicsQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED &&
         queueFamilies[graphicsQueueFamilyIdx].presentSupport == VK_TRUE)
     {
         presentQueueFamilyIdx = graphicsQueueFamilyIdx;
+        SPDLOG_TRACE("[Device] Graphics family {} supports present - sharing family for presentation", presentQueueFamilyIdx);
     }
 
     // Force the Presentation family only when a surface is available
     if (createOptions.surface != VK_NULL_HANDLE && presentQueueFamilyIdx == VK_QUEUE_FAMILY_IGNORED)
     {
+        SPDLOG_ERROR("[Device] Failed to find a present queue family!");
         throw std::runtime_error("[Device] Failed to find a present queue family!");
+    }
+
+    if (createOptions.surface != VK_NULL_HANDLE && graphicsQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED &&
+        presentQueueFamilyIdx != graphicsQueueFamilyIdx)
+    {
+        SPDLOG_WARN("[Device] Graphics family {} does not support present — using separate Present family {}",
+                    graphicsQueueFamilyIdx, presentQueueFamilyIdx);
     }
 
     // Compute queue fallback only when compute is required
@@ -437,6 +518,8 @@ void Device::findQueueFamilies()
                 (family.properties.queueFamilyProperties.queueFlags & VK_QUEUE_COMPUTE_BIT) != 0)
             {
                 computeQueueFamilyIdx = family.index;
+                SPDLOG_WARN("[Device] No dedicated async compute family — falling back to family {} (shared)",
+                            computeQueueFamilyIdx);
                 break;
             }
         }
@@ -444,6 +527,7 @@ void Device::findQueueFamilies()
 
     if (createOptions.requireCompute && computeQueueFamilyIdx == VK_QUEUE_FAMILY_IGNORED)
     {
+        SPDLOG_ERROR("[Device] Failed to find a compute queue family!");
         throw std::runtime_error("[Device] Failed to find a compute queue family!");
     }
 
@@ -456,6 +540,8 @@ void Device::findQueueFamilies()
                 (flags & VK_QUEUE_GRAPHICS_BIT) == 0)
             {
                 transferQueueFamilyIdx = family.index;
+                SPDLOG_WARN("[Device] No pure DMA transfer family — falling back to non-graphics family {}",
+                            transferQueueFamilyIdx);
                 break;
             }
         }
@@ -466,16 +552,17 @@ void Device::findQueueFamilies()
     {
         transferQueueFamilyIdx =
             (graphicsQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED) ? graphicsQueueFamilyIdx : computeQueueFamilyIdx;
+        SPDLOG_WARN("[Device] No dedicated transfer family — falling back to family {} (shared)", transferQueueFamilyIdx);
     }
 
     // Formatting helper function
-    auto formatQueueIdx = [](uint32_t idx) -> std::string {
+    /* auto formatQueueIdx = [](uint32_t idx) -> std::string {
         return idx == VK_QUEUE_FAMILY_IGNORED ? "N/A" : std::to_string(idx);
     };
 
     SPDLOG_INFO("[Device] Queue families -> Graphics: {}, Compute: {}, Transfer: {}, Present: {}",
                 formatQueueIdx(graphicsQueueFamilyIdx), formatQueueIdx(computeQueueFamilyIdx),
-                formatQueueIdx(transferQueueFamilyIdx), formatQueueIdx(presentQueueFamilyIdx));
+                formatQueueIdx(transferQueueFamilyIdx), formatQueueIdx(presentQueueFamilyIdx));*/
 
     constexpr float graphicsQueuePriority = 1.0f;
     constexpr float computeQueuePriority = 1.0f;
@@ -504,6 +591,7 @@ void Device::addQueueToCreate(uint32_t familyIdx, float priority, VkQueue *handl
 {
     if (familyIdx >= queueFamilies.size())
     {
+        SPDLOG_ERROR("[Device] Queue family index {} out of range (max {})!", familyIdx, queueFamilies.size());
         throw std::out_of_range("[Device] Queue family index out of range!");
     }
 
@@ -515,6 +603,14 @@ void Device::addQueueToCreate(uint32_t familyIdx, float priority, VkQueue *handl
     {
         queueIdx = static_cast<uint32_t>(family.priorities.size());
         family.priorities.push_back(priority);
+        SPDLOG_TRACE("[Device] Assigned '{}' -> family {}, queue {} (priority {:.2f})", queueName, familyIdx, queueIdx, priority);
+    }
+    else
+    {
+        // CHANGES: Ostrzegamy o wyczerpaniu limitu sprzętowego queueCount — ta rola będzie współdzielić uchwyt VkQueue o indeksie
+        // 0 (ważne dla synchronizacji wątków).
+        SPDLOG_WARN("[Device] Family {} reached hardware queue limit ({}) — '{}' will share VkQueue handle at index 0", familyIdx,
+                    maxQueues, queueName);
     }
 
     Queue newQueue{
@@ -537,6 +633,7 @@ void Device::createLogicalDevice()
 
     if (!checkDeviceExtensionSupport(physicalDevice, deviceExtensions))
     {
+        SPDLOG_ERROR("[Device] Selected GPU '{}' does not support all required device extensions!", selectedDeviceInfo.name);
         throw std::runtime_error("[Device] Selected GPU does not support all required device extensions!");
     }
 
@@ -554,6 +651,27 @@ void Device::createLogicalDevice()
             queueCreateInfos.push_back(queueCreateInfo);
         }
     }
+
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_DEBUG
+    std::string extSummary;
+    for (size_t idx = 0; idx < deviceExtensions.size(); ++idx)
+    {
+        if (idx > 0)
+            extSummary += ", ";
+        extSummary += deviceExtensions[idx];
+    }
+    SPDLOG_DEBUG("[Device] Creating logical device with extensions: [{}]", extSummary.empty() ? "none (headless)" : extSummary);
+
+    std::string reqQueuesSummary;
+    for (size_t idx = 0; idx < queueCreateInfos.size(); ++idx)
+    {
+        if (idx > 0)
+            reqQueuesSummary += ", ";
+        reqQueuesSummary += "family " + std::to_string(queueCreateInfos[idx].queueFamilyIndex) + " (x" +
+                            std::to_string(queueCreateInfos[idx].queueCount) + ")";
+    }
+    SPDLOG_DEBUG("[Device] Requesting physical queues: {}", reqQueuesSummary);
+#endif
 
     VkDeviceCreateInfo deviceCreateInfo{};
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
@@ -590,6 +708,73 @@ void Device::createQueues()
     {
         presentQueue = graphicsQueue;
     }
+
+#if SPDLOG_ACTIVE_LEVEL <= SPDLOG_LEVEL_INFO
+    auto findQueueIdx = [this](uint32_t familyIdx, const VkQueue *handlePtr) -> uint32_t {
+        if (familyIdx == VK_QUEUE_FAMILY_IGNORED || familyIdx >= queueFamilies.size())
+            return 0;
+        for (const auto &q : queueFamilies[familyIdx].queues)
+        {
+            if (q.handle == handlePtr)
+                return q.index;
+        }
+        return 0;
+    };
+
+    auto logRole = [&](const char *label, uint32_t familyIdx, const VkQueue *handlePtr, const char *detail) {
+        if (familyIdx == VK_QUEUE_FAMILY_IGNORED)
+        {
+            SPDLOG_INFO("[Device]   {:<9}: N/A", label);
+        }
+        else
+        {
+            const uint32_t qIdx = (handlePtr == &presentQueue && presentQueueFamilyIdx == graphicsQueueFamilyIdx)
+                                      ? findQueueIdx(graphicsQueueFamilyIdx, &graphicsQueue)
+                                      : findQueueIdx(familyIdx, handlePtr);
+            SPDLOG_INFO("[Device]   {:<9}: family {}, queue {} ({})", label, familyIdx, qIdx, detail);
+        }
+    };
+
+    const char *graphicsDetail = "dedicated";
+
+    const char *computeDetail = "dedicated async";
+    if (computeQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED)
+    {
+        const VkQueueFlags cFlags = queueFamilies[computeQueueFamilyIdx].properties.queueFamilyProperties.queueFlags;
+        if (computeQueue == graphicsQueue && graphicsQueue != VK_NULL_HANDLE)
+            computeDetail = "shared handle with Graphics";
+        else if (computeQueueFamilyIdx == graphicsQueueFamilyIdx)
+            computeDetail = "shared family with Graphics, separate queue";
+        else if ((cFlags & VK_QUEUE_GRAPHICS_BIT) != 0)
+            computeDetail = "general-purpose family";
+    }
+
+    const char *transferDetail = "dedicated DMA";
+    if (transferQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED)
+    {
+        const VkQueueFlags tFlags = queueFamilies[transferQueueFamilyIdx].properties.queueFamilyProperties.queueFlags;
+        if (transferQueue == graphicsQueue && graphicsQueue != VK_NULL_HANDLE)
+            transferDetail = "shared handle with Graphics";
+        else if (transferQueue == computeQueue && computeQueue != VK_NULL_HANDLE)
+            transferDetail = "shared handle with Compute";
+        else if (transferQueueFamilyIdx == graphicsQueueFamilyIdx)
+            transferDetail = "shared family with Graphics, separate queue";
+        else if (transferQueueFamilyIdx == computeQueueFamilyIdx)
+            transferDetail = "shared family with Compute, separate queue";
+        else if ((tFlags & VK_QUEUE_COMPUTE_BIT) != 0)
+            transferDetail = "compute+transfer family";
+    }
+
+    const char *presentDetail = "dedicated";
+    if (presentQueueFamilyIdx != VK_QUEUE_FAMILY_IGNORED && presentQueueFamilyIdx == graphicsQueueFamilyIdx)
+        presentDetail = "shared handle with Graphics";
+
+    SPDLOG_INFO("[Device] Active queues:");
+    logRole("Graphics", graphicsQueueFamilyIdx, &graphicsQueue, graphicsDetail);
+    logRole("Compute", computeQueueFamilyIdx, &computeQueue, computeDetail);
+    logRole("Transfer", transferQueueFamilyIdx, &transferQueue, transferDetail);
+    logRole("Present", presentQueueFamilyIdx, &presentQueue, presentDetail);
+#endif
 
     SPDLOG_TRACE("[Device queues] Created");
 }
