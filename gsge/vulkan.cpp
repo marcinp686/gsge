@@ -399,28 +399,30 @@ void vulkan::recordGraphicsCommandBuffer(VkCommandBuffer commandBuffer, uint32_t
 
     // ---- MEMORY BARRIERS
     // Buffer memory barrier to acquire ownership of transformation matrices in this queue family
-    VkBufferMemoryBarrier2 transformMatricesBufferMB_AO{
-        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-        .pNext = VK_NULL_HANDLE,
-        .srcStageMask = 0,
-        .srcAccessMask = 0,
-        .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
-        .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT,
-        .srcQueueFamilyIndex = device->getTransferQueueFamilyIdx(),
-        .dstQueueFamilyIndex = device->getGraphicsQueueFamilyIdx(),
-        .buffer = transformMatricesBuffer[currentFrame],
-        .offset = 0,
-        .size = VK_WHOLE_SIZE,
-    };
+    if (device->getTransferQueueFamilyIdx() != device->getGraphicsQueueFamilyIdx())
+    {
+        VkBufferMemoryBarrier2 transformMatricesBufferMB_AO{
+            .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+            .pNext = VK_NULL_HANDLE,
+            .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .srcAccessMask = VK_ACCESS_2_NONE,
+            .dstStageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
+            .dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+            .srcQueueFamilyIndex = device->getTransferQueueFamilyIdx(),
+            .dstQueueFamilyIndex = device->getGraphicsQueueFamilyIdx(),
+            .buffer = transformMatricesBuffer[currentFrame],
+            .offset = 0,
+            .size = VK_WHOLE_SIZE,
+        };
 
-    VkDependencyInfo depInfo{
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .bufferMemoryBarrierCount = 1,
-        .pBufferMemoryBarriers = &transformMatricesBufferMB_AO,
-    };
+        VkDependencyInfo depInfo{
+            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .bufferMemoryBarrierCount = 1,
+            .pBufferMemoryBarriers = &transformMatricesBufferMB_AO,
+        };
 
-    vkCmdPipelineBarrier2(commandBuffer, &depInfo);
-
+        vkCmdPipelineBarrier2(commandBuffer, &depInfo);
+    }
     // Begin render pass
     std::array<VkClearValue, 3> clearValues{};
     clearValues[0].color = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -546,7 +548,7 @@ void vulkan::drawFrame()
     VkSemaphoreSubmitInfo transferFinishedSemaphoreSubmitInfo{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = transferFinishedSemaphores[currentFrame],
-        .stageMask = VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT,
+        .stageMask = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT,
     };
 
     std::array<VkSemaphoreSubmitInfo, 2> waitSemaphoresInfos = {
@@ -929,8 +931,10 @@ void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize siz
         .pNext = VK_NULL_HANDLE,
         .srcStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
         .srcAccessMask = VK_ACCESS_2_HOST_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        .dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
         .dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .buffer = srcBuffer,
         .offset = 0,
         .size = VK_WHOLE_SIZE,
@@ -953,10 +957,10 @@ void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize siz
         VkBufferMemoryBarrier2 memBarrier{
             .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
             .pNext = VK_NULL_HANDLE,
-            .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+            .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
             .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
-            .dstStageMask = 0,
-            .dstAccessMask = 0,
+            .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .dstAccessMask = VK_ACCESS_2_NONE,
             .srcQueueFamilyIndex = device->getTransferQueueFamilyIdx(),
             .dstQueueFamilyIndex = device->getGraphicsQueueFamilyIdx(),
             .buffer = dstBuffer,
@@ -985,7 +989,7 @@ void vulkan::copyBuffer(VkBuffer srcBuffer, VkBuffer dstBuffer, VkDeviceSize siz
     VkSemaphoreSubmitInfo transferSemaphoreInfo{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = transferFinishedSemaphores[currentFrame],
-        .stageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+        .stageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
     };
 
     VkSubmitInfo2 submitInfo{
