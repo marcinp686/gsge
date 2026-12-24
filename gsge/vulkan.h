@@ -6,7 +6,6 @@
 #include <vulkan/vulkan.h>
 #pragma warning(suppress : 4275 6285 26498 26451 26800)
 #include <spdlog/spdlog.h>
-#include <glm/glm.hpp>
 #include <tracy/tracy/Tracy.hpp>
 
 #include "types.h"
@@ -22,6 +21,7 @@
 #include "renderer/settings.h"
 #include "core/tools.h"
 
+using namespace DirectX;
 class vulkan
 {
   public:
@@ -31,12 +31,12 @@ class vulkan
     void init();
     void update();
 
-    void prepareVertexData(glm::vec3 *dataPtr, size_t length);
+    void prepareVertexData(XMFLOAT3 *dataPtr, size_t length);
     void prepareIndexData(const uint32_t *dataPtr, size_t length);
-    void prepareNormalsData(glm::vec3 *dataPtr, size_t len);
+    void prepareNormalsData(XMFLOAT3 *dataPtr, size_t len);
     void prepareIndexOffsets(std::vector<uint32_t> data);
     void prepareVertexOffsets(std::vector<uint32_t> data);
-    void pushTransformMatricesToGpu(std::vector<DirectX::XMMATRIX>& data);
+    void pushTransformMatricesToGpu(std::vector<XMFLOAT4X4A>& data);
     void updateUniformBufferEx(UniformBufferObject ubo);
     void updateUniformBuffer(uint32_t currentImage);
     void updateTransformMatrixBuffer(uint32_t currentImage);
@@ -102,12 +102,12 @@ class vulkan
 
     UniformBufferObject local_ubo;
 
-    std::vector<glm::vec3> vertices;
+    std::vector<XMFLOAT3> vertices;
     std::vector<uint32_t> indices;
-    std::vector<glm::vec3> vertexNormals;
+    std::vector<XMFLOAT3> vertexNormals;
     std::vector<uint32_t> indexOffsets;
     std::vector<uint32_t> vertexOffsets;
-    std::vector<DirectX::XMMATRIX>* transformMatrices;
+    std::vector<XMFLOAT4X4A>* transformMatrices;
 
     // shaders
     std::vector<char> vertShaderCode;

@@ -1,46 +1,49 @@
 #include "camera.h"
 
+#include <algorithm>
+#include <cmath>
+
 camera::camera()
 {
     updateViewMatrix();
     updateProjMatrix();
 }
 
-glm::mat4 &camera::getViewMatrix()
+const XMFLOAT4X4A &camera::getViewMatrix() const
 {
     return viewMatrix;
 }
 
-glm::mat4 &camera::getProjMatrix()
+const XMFLOAT4X4A &camera::getProjMatrix() const
 {
     return projMatrix;
 }
 
-glm::mat4 &camera::getProjViewMatrix()
+const XMFLOAT4X4A &camera::getProjViewMatrix() const
 {
     return pvMatrix;
 }
 
-glm::vec3 &camera::getPosition()
+const XMFLOAT3A &camera::getPosition() const
 {
     return position;
 }
 
-void camera::setPosition(glm::vec3 newPosition)
+void camera::setPosition(const XMFLOAT3 &newPosition)
 {
-    position = newPosition;
+    position = XMFLOAT3A(newPosition.x, newPosition.y, newPosition.z);
     updateViewMatrix();
 }
 
-void camera::setCenter(glm::vec3 newCenter)
+void camera::setCenter(const XMFLOAT3 &newCenter)
 {
-    center = newCenter;
+    center = XMFLOAT3A(newCenter.x, newCenter.y, newCenter.z);
     updateViewMatrix();
 }
 
-void camera::setUpVector(glm::vec3 newUpVector)
+void camera::setUpVector(const XMFLOAT3 &newUpVector)
 {
-    up = newUpVector;
+    up = XMFLOAT3A(newUpVector.x,newUpVector.y, newUpVector.z);
     updateViewMatrix();
 }
 
@@ -52,6 +55,8 @@ void camera::setFov(float newFov)
 
 void camera::setAspect(float newAspect)
 {
+    if (newAspect <= 0.0f)
+        return;
     aspect = newAspect;
     updateProjMatrix();
 }
@@ -70,19 +75,17 @@ void camera::setZFar(float newZFar)
 
 void camera::update(float dt, float mouseDx, float mouseDy)
 {
-    yaw += (mouseDx * sensitivityX);
-    pitch += (mouseDy * sensitivityY);
-    
-    if (pitch > 89.0f)
-        pitch = 89.0f;
-    if (pitch < -89.0f)
-        pitch = -89.0f;
+    (void)dt;
 
-    glm::vec3 direction{};
-    direction.x = -sin(glm::radians(yaw)) * cos(glm::radians(pitch));
-    direction.y = -sin(glm::radians(pitch));
-    direction.z = cos(glm::radians(yaw)) * cos(glm::radians(pitch));
-    front = glm::normalize(direction);
+    yaw += (mouseDx * sensitivityX);
+    pitch = std::clamp(pitch + (mouseDy * sensitivityY), -89.0f, 89.0f);
+
+    const float yawRad = XMConvertToRadians(yaw);
+    const float pitchRad = XMConvertToRadians(pitch);
+    const float cosPitch = std::cos(pitchRad);
+
+    XMVECTOR direction = XMVectorSet(std::sin(yawRad) * cosPitch, std::sin(pitchRad), std::cos(yawRad) * cosPitch, 0.0f);
+    XMStoreFloat3A(&front, XMVector3Normalize(direction));
 
     // spdlog::warn("P={:.1f}, Y={:.1f}, [{:.1f}, {:.1f}, {:.1f}] ", pitch, yaw, front.x, front.y, front.z);
 
@@ -91,53 +94,76 @@ void camera::update(float dt, float mouseDx, float mouseDy)
 
 void camera::strafeLeft(float dt)
 {
-    position += glm::normalize(glm::cross(front, up)) * speed * dt;
+    XMVECTOR posVec = XMLoadFloat3A(&position);
+    XMVECTOR rightVec = XMVector3Normalize(XMVector3Cross(XMLoadFloat3A(&front), XMLoadFloat3A(&up)));
+    posVec = XMVectorMultiplyAdd(rightVec, XMVectorReplicate(-speed * dt), posVec);
+    XMStoreFloat3A(&position, posVec);
     updateViewMatrix();
 }
 
 void camera::strafeRight(float dt)
 {
-    position -= glm::normalize(glm::cross(front, up)) * speed * dt;
+    XMVECTOR posVec = XMLoadFloat3A(&position);
+    XMVECTOR rightVec = XMVector3Normalize(XMVector3Cross(XMLoadFloat3A(&front), XMLoadFloat3A(&up)));
+    posVec = XMVectorMultiplyAdd(rightVec, XMVectorReplicate(speed * dt), posVec);
+    XMStoreFloat3A(&position, posVec);
     updateViewMatrix();
 }
 
 void camera::moveForward(float dt)
 {
-    position += front * speed * dt;
+    XMVECTOR posVec = XMLoadFloat3A(&position);
+    posVec = XMVectorMultiplyAdd(XMLoadFloat3A(&front), XMVectorReplicate(speed * dt), posVec);
+    XMStoreFloat3A(&position, posVec);
     updateViewMatrix();
 }
 
 void camera::moveBackward(float dt)
 {
-    position -= front * speed * dt;
+    XMVECTOR posVec = XMLoadFloat3A(&position);
+    posVec = XMVectorMultiplyAdd(XMLoadFloat3A(&front), XMVectorReplicate(-speed * dt), posVec);
+    XMStoreFloat3A(&position, posVec);
     updateViewMatrix();
 }
 
 void camera::moveUp(float dt)
 {
-    position -= up * speed * dt;
+    XMVECTOR posVec = XMLoadFloat3A(&position);
+    posVec = XMVectorMultiplyAdd(XMLoadFloat3A(&up), XMVectorReplicate(speed * dt), posVec);
+    XMStoreFloat3A(&position, posVec);
 	updateViewMatrix();
 }
 
 void camera::moveDown(float dt)
 {
-	position += up * speed * dt;
+    XMVECTOR posVec = XMLoadFloat3A(&position);
+    posVec = XMVectorMultiplyAdd(XMLoadFloat3A(&up), XMVectorReplicate(-speed * dt), posVec);
+    XMStoreFloat3A(&position, posVec);
 	updateViewMatrix();
 }
 
 void camera::updateViewMatrix()
 {
-    viewMatrix = glm::lookAt(position, position + front, up);
+    XMVECTOR eyePos = XMLoadFloat3A(&position);
+    XMVECTOR focusPos = XMVectorAdd(eyePos, XMLoadFloat3A(&front));
+    XMVECTOR upDir = XMLoadFloat3A(&up);
+
+    XMStoreFloat4x4A(&viewMatrix, XMMatrixLookAtRH(eyePos, focusPos, upDir));
     updatePVMatrix();
 }
 
 void camera::updateProjMatrix()
 {
-    projMatrix = glm::perspective(glm::radians(fov), aspect, zNear, zFar);
+    if (aspect <= 0.0f)
+        return;
+
+    XMStoreFloat4x4A(&projMatrix, XMMatrixPerspectiveFovRH(XMConvertToRadians(fov), aspect, zNear, zFar));
     updatePVMatrix();
 }
 
 void camera::updatePVMatrix()
 {
-    pvMatrix = projMatrix * viewMatrix;
+    XMMATRIX view = XMLoadFloat4x4A(&viewMatrix);
+    XMMATRIX proj = XMLoadFloat4x4A(&projMatrix);
+    XMStoreFloat4x4A(&pvMatrix, XMMatrixMultiply(view, proj));
 }

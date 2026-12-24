@@ -1,7 +1,7 @@
 #pragma once
 
 #include <vector>
-
+#include <cstdint>
 #include <DirectXMath.h>
 
 #include <entt/entity/registry.hpp>
@@ -15,9 +15,6 @@
 
 #pragma warning(suppress : 4275 6285 26498 26451 26800)
 #include <spdlog/spdlog.h>
-
-#include <glm/glm.hpp>
-
 #include <tracy/tracy/Tracy.hpp>
 
 #include "component/component.h"
@@ -38,12 +35,12 @@ class scene
     void prepareFrameData();
     void updateUniformBuffer();
 
-    std::vector<glm::vec3> &getVertexLump();
-    std::vector<glm::vec3> &getNormalLump();
+    std::vector<DirectX::XMFLOAT3> &getVertexLump();
+    std::vector<DirectX::XMFLOAT3> &getNormalLump();
     std::vector<uint32_t> &getIndexLump();
     std::vector<uint32_t> &getVertexOffsets();
     std::vector<uint32_t> &getIndexOffsets();
-    std::vector<DirectX::XMMATRIX> &getTransformMatricesLump();
+    std::vector<DirectX::XMFLOAT4X4A> &getTransformMatricesLump();
 
     UniformBufferObject ubo;
 
@@ -60,8 +57,8 @@ class scene
 
     std::vector<uint32_t> vertexBufferOffsets;
     std::vector<uint32_t> indexBufferOffsets;
-    std::vector<glm::vec3> hostVertexBuffer;
-    std::vector<glm::vec3> hostVertexNormalBuffer;
+    std::vector<DirectX::XMFLOAT3> hostVertexBuffer;
+    std::vector<DirectX::XMFLOAT3> hostVertexNormalBuffer;
     std::vector<uint32_t> hostIndexBuffer;
-    std::vector<DirectX::XMMATRIX> hostTransformMatrixBuffer; // TODO: change model to normal matrix in future
+    std::vector<DirectX::XMFLOAT4X4A> hostTransformMatrixBuffer; // TODO: change model to normal matrix in future
 };

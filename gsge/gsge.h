@@ -9,8 +9,6 @@
 
 #include <entt/entity/registry.hpp>
 
-#include <glm/glm.hpp>
-
 #include "scene.h"
 #include "renderer/window.h"
 #include "renderer/settings.h"

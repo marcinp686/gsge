@@ -1,10 +1,10 @@
 #pragma once
-#include <glm/glm.hpp>
+#include <DirectXMath.h>
 
 namespace component
 {
 struct alignas(32) material
 {
-    glm::vec4 color{1.f};
+    DirectX::XMFLOAT4A color{1.0f, 1.0f, 1.0f, 1.0f};
 };
 } // namespace component

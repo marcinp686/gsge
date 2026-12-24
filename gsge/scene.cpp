@@ -13,8 +13,7 @@ DirectX::XMMATRIX buildTransformMatrix(const component::transform &transform)
     XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotation);
     XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
 
-    XMMATRIX result = XMMatrixMultiply(rotationMatrix, scaleMatrix);
-    // CHANGES: Użyto przenośnego XMVectorSetW zamiast MSVC-owego pola unii .m128_f32[3] (ISS-10).
+    XMMATRIX result = XMMatrixMultiply(scaleMatrix, rotationMatrix);
     result.r[3] = XMVectorSetW(translation, 1.0f);
     return result;
 }
@@ -25,7 +24,7 @@ void scene::initScene()
     using namespace DirectX;
 
     // Camera object
-    mainCamera.setPosition(glm::vec3(25.f, -5.0f, -60.0f));
+    mainCamera.setPosition(XMFLOAT3(25.f, -5.0f, -60.0f));
 
     // Objects in the scene
     suzanne = registry.create();
@@ -89,10 +88,9 @@ void scene::initScene()
         simpleCube, XMFLOAT4A(0.f, 0.f, 0.f, 0.f),
         XMFLOAT4A(XMConvertToRadians(30.f), XMConvertToRadians(20.f), XMConvertToRadians(10.f), 0.0f));
     registry.emplace<component::motion>(lightGizmo, XMFLOAT4A(0.f, 0.f, 0.f, 0.f), XMFLOAT4A(0.f, 0.f, 0.f, 0.f));
-    
+
     registry.emplace<component::motion>(donut, XMFLOAT4A(0.0f, 0.f, 0.f, 0.f),
                                         XMFLOAT4A(0.0f, XMConvertToRadians(15.0f), XMConvertToRadians(10.0f), 0.0f));
-
 
     registry.emplace<component::transform>(suzanne, XMFLOAT4A(0, -5, 4, 0));
     registry.emplace<component::transform>(suzanne_smooth, XMFLOAT4A(5, -5, 4, 0.f), XMFLOAT4A(0, 0, 0, 0),
@@ -105,7 +103,7 @@ void scene::initScene()
     registry.emplace<component::transform>(simpleCube, XMFLOAT4A(35, -5, 4, 0.f));
     registry.emplace<component::transform>(lightGizmo, XMFLOAT4A(ubo.lightPos.x, ubo.lightPos.y, ubo.lightPos.z, 0.f),
                                            XMFLOAT4A(0, 0, 0, 0), XMFLOAT4A(0.5f, 0.5f, 0.5f, 0.f));
-    registry.emplace<component::transform>(donut, XMFLOAT4A(20, -10, 6, 0),XMFLOAT4A(0,0,0,0),XMFLOAT4A(10,10,10,0));
+    registry.emplace<component::transform>(donut, XMFLOAT4A(20, -10, 6, 0), XMFLOAT4A(0, 0, 0, 0), XMFLOAT4A(10, 10, 10, 0));
 
     loadModel(suzanne, "models/suzanne.fbx");
     loadModel(suzanne_smooth, "models/suzanne_smooth.fbx");
@@ -130,18 +128,16 @@ void scene::initScene()
 
 void scene::loadModel(entt::entity entity, std::string fileName, uint32_t meshId)
 {
+    using namespace DirectX;
+    
     Assimp::Importer importer;
 
+    std::vector<XMFLOAT3> vertices;
     std::vector<uint32_t> indices;
-    std::vector<glm::vec3> vertexNormals;
+    std::vector<XMFLOAT3> vertexNormals;
 
-    // Needs to have aiProcess_FlipWindingOrder ENABLED!!!
-    // assimp defaults to CW winding order (and normal calculation) while Vulkan has Y axis inverted causing
-    // normals to be inverted. Proper setting for vulkan renderer in such situation are:
-    // rasterizer.cullMode = VK_CULL_MODE_BACK_BIT;
-    // rasterizer.frontFace = VK_FRONT_FACE_CLOCKWISE;
     const aiScene *aiScene =
-        importer.ReadFile(fileName, aiProcess_Triangulate | aiProcess_FlipWindingOrder | aiProcess_JoinIdenticalVertices);
+        importer.ReadFile(fileName, aiProcess_Triangulate | aiProcess_JoinIdenticalVertices);
 
     if (aiScene == nullptr || meshId >= aiScene->mNumMeshes)
     {
@@ -152,6 +148,13 @@ void scene::loadModel(entt::entity entity, std::string fileName, uint32_t meshId
 
     const aiMesh *loadedMesh = aiScene->mMeshes[meshId];
     SPDLOG_INFO("[Scene] Loaded {} model. Meshes: {}, vertices: {}", fileName, aiScene->mNumMeshes, loadedMesh->mNumVertices);
+
+    vertices.reserve(loadedMesh->mNumVertices);
+    for (uint32_t i = 0; i < loadedMesh->mNumVertices; ++i)
+    {
+        const aiVector3D &v = loadedMesh->mVertices[i];
+        vertices.emplace_back(v.x, v.y, v.z);
+    }
 
     indices.reserve(static_cast<size_t>(loadedMesh->mNumFaces) * 3);
     for (uint32_t i = 0; i < loadedMesh->mNumFaces; ++i)
@@ -177,20 +180,19 @@ void scene::loadModel(entt::entity entity, std::string fileName, uint32_t meshId
     else
     {
         SPDLOG_WARN("[Scene] Model {} (meshId={}) has no normals - using default up vector", fileName, meshId);
-        vertexNormals.assign(loadedMesh->mNumVertices, glm::vec3(0.0f, 1.0f, 0.0f));
+        vertexNormals.assign(loadedMesh->mNumVertices, XMFLOAT3(0.0f, 1.0f, 0.0f));
     }
 
-    const glm::vec3 *pVertices = reinterpret_cast<const glm::vec3 *>(loadedMesh->mVertices);
-    const uint32_t nVertices = loadedMesh->mNumVertices;
+    //const glm::vec3 *pVertices = reinterpret_cast<const glm::vec3 *>(loadedMesh->mVertices);
+    //const uint32_t nVertices = loadedMesh->mNumVertices;
 
     auto &meshComp = registry.get<component::mesh>(entity);
-    meshComp.vertices.assign(pVertices, pVertices + nVertices);
-    meshComp.nVertices = nVertices;
+    meshComp.nVertices = loadedMesh->mNumVertices;
     meshComp.nIndices = static_cast<uint32_t>(indices.size());
     meshComp.nFaces = meshComp.nIndices / 3;
+    meshComp.vertices = std::move(vertices);
     meshComp.indices = std::move(indices);
     meshComp.normals = std::move(vertexNormals);
-    auto view = registry.view<component::transform, component::motion>();
 }
 
 void scene::update(float deltaTime)
@@ -214,8 +216,8 @@ void scene::updateTransformMatrices(float dt)
         auto &transform = view.get<component::transform>(entity);
         auto &motion = view.get<component::motion>(entity);
 
-        XMVECTOR motVelocity = XMLoadFloat4(&motion.velocity);
-        XMVECTOR translation = XMLoadFloat4(&transform.position);
+        XMVECTOR motVelocity = XMLoadFloat4A(&motion.velocity);
+        XMVECTOR translation = XMLoadFloat4A(&transform.position);
         XMVECTOR translationResult = XMVectorMultiplyAdd(motVelocity, dtVec, translation);
         XMStoreFloat4A(&transform.position, translationResult);
 
@@ -228,19 +230,15 @@ void scene::updateTransformMatrices(float dt)
             continue;
 
         XMVECTOR scale = XMLoadFloat4(&transform.scale);
-
-        // Not necessary to use translation matrix, just set last row to translation vector
-        // XMMATRIX translationMatrix = XMMatrixTranslationFromVector(translationResult);
+        
+        XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
         XMMATRIX rotationMatrix = XMMatrixRotationRollPitchYawFromVector(rotationResult);
 
-        XMMATRIX scaleMatrix = XMMatrixScalingFromVector(scale);
-
-        // XMMATRIX result = XMMatrixMultiply(XMMatrixMultiply(rotationMatrix, scaleMatrix), translationMatrix);
         // It is faster to just set last row to translation vector
-        XMMATRIX result = XMMatrixMultiply(rotationMatrix, scaleMatrix);
+        XMMATRIX result = XMMatrixMultiply(scaleMatrix, rotationMatrix);
         result.r[3] = XMVectorSetW(translationResult, 1.0f);
 
-        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[transform.matrixIndex]), result);
+        XMStoreFloat4x4A(&hostTransformMatrixBuffer[transform.matrixIndex], result);
     }
 }
 
@@ -284,7 +282,7 @@ void scene::prepareFrameData()
         auto &transform = view.get<component::transform>(entity);
 
         transform.matrixIndex = nextMatrixIndex++;
-        XMStoreFloat4x4A(reinterpret_cast<XMFLOAT4X4A *>(&hostTransformMatrixBuffer[transform.matrixIndex]),
+        XMStoreFloat4x4A(&hostTransformMatrixBuffer[transform.matrixIndex],
                          buildTransformMatrix(transform));
 
         vertexBufferOffsets.emplace_back(static_cast<uint32_t>(hostVertexBuffer.size()));
@@ -303,21 +301,18 @@ void scene::updateUniformBuffer()
 {
     ZoneScoped;
 
-    // ubo.model = tr.transformMatrix;
     ubo.view = mainCamera.getViewMatrix();
     ubo.proj = mainCamera.getProjMatrix();
     ubo.normal = ubo.model;
-    // ubo.normal = glm::inverse(glm::transpose(tr.transformMatrix));
-    // ubo.lightPos += glm::vec3(0.f, -0.005f, 0.02f);
     ubo.viewPos = mainCamera.getPosition();
 }
 
-std::vector<glm::vec3> &scene::getVertexLump()
+std::vector<DirectX::XMFLOAT3> &scene::getVertexLump()
 {
     return hostVertexBuffer;
 }
 
-std::vector<glm::vec3> &scene::getNormalLump()
+std::vector<DirectX::XMFLOAT3> &scene::getNormalLump()
 {
     return hostVertexNormalBuffer;
 }
@@ -327,17 +322,17 @@ std::vector<uint32_t> &scene::getIndexLump()
     return hostIndexBuffer;
 }
 
-std::vector<glm::uint32_t> &scene::getVertexOffsets()
+std::vector<uint32_t> &scene::getVertexOffsets()
 {
     return vertexBufferOffsets;
 }
 
-std::vector<glm::uint32_t> &scene::getIndexOffsets()
+std::vector<uint32_t> &scene::getIndexOffsets()
 {
     return indexBufferOffsets;
 }
 
-std::vector<DirectX::XMMATRIX> &scene::getTransformMatricesLump()
+std::vector<DirectX::XMFLOAT4X4A> &scene::getTransformMatricesLump()
 {
     return hostTransformMatrixBuffer;
 }

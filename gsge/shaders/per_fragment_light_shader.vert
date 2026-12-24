@@ -9,7 +9,7 @@ layout(location = 0) out vec3 fragNormal_WorldSpace;
 layout(location = 1) out vec3 fragPosition_WorldSpace;
 layout(location = 2) out vec3 fragLightVector_WorldSpace;
 
-layout(std140, set=0, binding = 1) readonly buffer ObjectBuffer
+layout(std430, set=0, binding = 1) readonly buffer ObjectBuffer
 {
     mat4 objects[];
 } objectBuffer;   

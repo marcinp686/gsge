@@ -13,7 +13,6 @@
     "glfw3",
     "directxmath",
     "assimp",
-    "glm",
     "entt",
     "vulkan-memory-allocator",
     "fastgltf",

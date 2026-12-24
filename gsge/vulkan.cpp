@@ -218,7 +218,7 @@ void vulkan::createGraphicsPipeline()
         .x = 0.0f,
         .y = 0.0f,
         .width = static_cast<float>(swapchain->getExtent().width),
-        .height = static_cast<float>(swapchain->getExtent().height),
+        .height = -static_cast<float>(swapchain->getExtent().height),
         .minDepth = 0.0f,
         .maxDepth = 1.0f,
     };
@@ -247,7 +247,7 @@ void vulkan::createGraphicsPipeline()
         .rasterizerDiscardEnable = VK_FALSE,
         .polygonMode = VK_POLYGON_MODE_FILL,
         .cullMode = VK_CULL_MODE_BACK_BIT,
-        .frontFace = VK_FRONT_FACE_CLOCKWISE,
+        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .depthBiasEnable = VK_FALSE,
         .lineWidth = 1.0f,
     };
@@ -448,9 +448,9 @@ void vulkan::recordGraphicsCommandBuffer(VkCommandBuffer commandBuffer, uint32_t
     // Set viewport
     VkViewport viewport{
         .x = 0.0f,
-        .y = 0.0f,
+        .y = static_cast<float>(swapchain->getExtent().height),
         .width = static_cast<float>(swapchain->getExtent().width),
-        .height = static_cast<float>(swapchain->getExtent().height),
+        .height = -static_cast<float>(swapchain->getExtent().height),
         .minDepth = 0.0f,
         .maxDepth = 1.0f,
     };
@@ -744,13 +744,13 @@ void vulkan::createVertexBindingDescriptors()
     // vertex coords
     vertexBindingDesc.emplace_back();
     vertexBindingDesc[0].binding = 0;
-    vertexBindingDesc[0].stride = sizeof(glm::vec3);
+    vertexBindingDesc[0].stride = sizeof(XMFLOAT3);
     vertexBindingDesc[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
     // vertex normals
     vertexBindingDesc.emplace_back();
     vertexBindingDesc[1].binding = 1;
-    vertexBindingDesc[1].stride = sizeof(glm::vec3);
+    vertexBindingDesc[1].stride = sizeof(XMFLOAT3);
     vertexBindingDesc[1].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
     // vertex coords
@@ -809,7 +809,7 @@ uint32_t vulkan::findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags prope
     throw std::runtime_error("failed to find suitable memory type!");
 }
 
-void vulkan::prepareVertexData(glm::vec3 *dataPtr, size_t len)
+void vulkan::prepareVertexData(XMFLOAT3 *dataPtr, size_t len)
 {
     vertices.assign(dataPtr, dataPtr + len);
 }
@@ -819,7 +819,7 @@ void vulkan::prepareIndexData(const uint32_t *dataPtr, size_t len)
     indices.assign(dataPtr, dataPtr + len);
 }
 
-void vulkan::prepareNormalsData(glm::vec3 *dataPtr, size_t len)
+void vulkan::prepareNormalsData(XMFLOAT3 *dataPtr, size_t len)
 {
     vertexNormals.assign(dataPtr, dataPtr + len);
 }
@@ -834,7 +834,7 @@ void vulkan::prepareVertexOffsets(std::vector<uint32_t> data)
     vertexOffsets.assign(data.begin(), data.end());
 }
 
-void vulkan::pushTransformMatricesToGpu(std::vector<DirectX::XMMATRIX> &data)
+void vulkan::pushTransformMatricesToGpu(std::vector<XMFLOAT4X4A> &data)
 {
     transformMatrices = &data;
 }

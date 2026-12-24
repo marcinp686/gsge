@@ -3,25 +3,24 @@
 #pragma warning(suppress : 4275 6285 26498 26451 26800)
 #include <spdlog/spdlog.h>
 
-#include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
-
+#include <DirectXMath.h>
 /**
  * \brief Simple class for a camera.
  */
+using namespace DirectX;
 class camera
 {
   public:
     camera();
 
-    glm::mat4 &getViewMatrix();
-    glm::mat4 &getProjMatrix();
-    glm::mat4 &getProjViewMatrix();
-    glm::vec3 &getPosition();
+    const XMFLOAT4X4A &getViewMatrix() const;
+    const XMFLOAT4X4A &getProjMatrix() const;
+    const XMFLOAT4X4A &getProjViewMatrix() const;
+    const XMFLOAT3A &getPosition() const;
 
-    void setPosition(glm::vec3 newPosition);
-    void setCenter(glm::vec3 newCenter);                 //!< Set point in space for the camera to look at
-    void setUpVector(glm::vec3 newUpVector);             //!< Set up vector for the camera
+    void setPosition(const XMFLOAT3 &newPosition);
+    void setCenter(const XMFLOAT3 &newCenter);           //!< Set point in space for the camera to look at
+    void setUpVector(const XMFLOAT3 &newUpVector);       //!< Set up vector for the camera
     void setFov(float newFov);                           //!< Set field of view for the camera
     void setAspect(float newAspect);                     //!< Set aspect ratio for the camera
     void setZNear(float newZNear);                       //!< Set near clipping plane for the camera
@@ -36,9 +35,9 @@ class camera
 
   private:
     // Data to calculate view matrix
-    glm::vec3 position{0.0f, 0.0f, 0.0f};
-    glm::vec3 center{0.0f, 0.0f, 0.0f};
-    glm::vec3 up{0.0f, 1.0f, 0.0f};
+    XMFLOAT3A position{0.0f, 0.0f, 0.0f};
+    XMFLOAT3A center{0.0f, 0.0f, 0.0f};
+    XMFLOAT3A up{0.0f, 1.0f, 0.0f};
 
     // Data to calculate projection matrix
     float fov{60.f};    //!< Field of view in degrees
@@ -56,12 +55,18 @@ class camera
     float sensitivityY{0.1f};
 
     // camera direction vectors
-    glm::vec3 front{0.0f, 0.0f, 1.0f};
+    XMFLOAT3A front{0.0f, 0.0f, 1.0f};
 
     // matrices necessary for rendering
-    glm::mat4 projMatrix{glm::identity<glm::mat4>()};
-    glm::mat4 viewMatrix{glm::identity<glm::mat4>()};
-    glm::mat4 pvMatrix{glm::identity<glm::mat4>()};
+    DirectX::XMFLOAT4X4A projMatrix{
+        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+    };
+    DirectX::XMFLOAT4X4A viewMatrix{
+        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+    };
+    DirectX::XMFLOAT4X4A pvMatrix{
+        1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
+    };
 
     // methods for updating projection and view matrices
     void updateViewMatrix();

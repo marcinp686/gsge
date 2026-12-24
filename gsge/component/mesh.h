@@ -3,15 +3,15 @@
 #include <cstdint>
 #include <vector>
 
-#include <glm/glm.hpp>
+#include <DirectXMath.h>
 
 namespace component
 {
 struct mesh
 {
-    std::vector<glm::vec3> vertices;
+    std::vector<DirectX::XMFLOAT3> vertices;
     std::vector<uint32_t> indices;
-    std::vector<glm::vec3> normals;
+    std::vector<DirectX::XMFLOAT3> normals;
 
     uint32_t nVertices = 0;
     uint32_t nIndices = 0;
